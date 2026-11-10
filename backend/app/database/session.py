@@ -1,13 +1,16 @@
 from collections.abc import Generator
+from typing import Optional
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import get_settings
+from app.core.config import get_settings
+
+_settings = get_settings()
 
 engine: Engine = create_engine(
-    get_settings().database_url,
+    _settings.database_url,
     pool_pre_ping=True,
 )
 
@@ -19,9 +22,12 @@ SessionLocal = sessionmaker(
 
 
 def get_db() -> Generator[Session, None, None]:
-    """Dépendance FastAPI qui fournit une session SQLAlchemy et la ferme."""
+    """Dépendance FastAPI fournissant une session SQLAlchemy fermée automatiquement."""
     session = SessionLocal()
     try:
         yield session
     finally:
         session.close()
+
+
+__all__ = ["engine", "SessionLocal", "get_db"]

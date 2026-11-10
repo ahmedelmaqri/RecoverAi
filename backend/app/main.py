@@ -1,9 +1,34 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="RecoverAI", version="0.1.0")
+from app.core.config import get_settings
+from app.core.logging import logger
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description="Plateforme intelligente de supervision, diagnostic explicable et auto-remédiation contrôlée.",
+    debug=settings.debug,
+)
+
+# Configuration CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
-@app.get("/health")
+@app.get("/health", tags=["Health"])
 def health() -> dict[str, str]:
     """Indique que le backend est accessible."""
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "version": settings.app_version,
+        "env": settings.app_env,
+    }

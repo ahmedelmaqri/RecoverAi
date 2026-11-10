@@ -35,6 +35,10 @@ class Settings(BaseSettings):
         default=["http://localhost:5173", "http://127.0.0.1:5173"]
     )
 
+    # Administrateur initial (optionnel via variables d'environnement)
+    initial_admin_email: Optional[str] = None
+    initial_admin_password: Optional[str] = None
+
 
 @lru_cache
 def get_settings() -> Settings:

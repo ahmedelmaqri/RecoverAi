@@ -1,0 +1,83 @@
+"""Initialisation reproductible et idempotente des données de base (rôles, environnements)."""
+import logging
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database.models.environment import Environment
+from app.database.models.role import Role
+
+logger = logging.getLogger("recoverai.seeds")
+
+DEFAULT_ROLES = [
+    {
+        "name": "admin",
+        "description": "Administrateur système : gestion des utilisateurs, politiques, validation et approbations.",
+    },
+    {
+        "name": "operator",
+        "description": "Opérateur : consultation des métriques, incidents et demande de remédiations.",
+    },
+]
+
+DEFAULT_ENVIRONMENTS = [
+    {
+        "name": "development",
+        "description": "Environnement de développement local et bac à sable.",
+        "is_production": False,
+    },
+    {
+        "name": "testing",
+        "description": "Environnement de test, validation et intégration.",
+        "is_production": False,
+    },
+    {
+        "name": "production",
+        "description": "Environnement de production avec exigences de sécurité strictes et approbations obligatoires.",
+        "is_production": True,
+    },
+]
+
+
+def seed_roles(session: Session) -> dict[str, Role]:
+    """Initialise les rôles de manière idempotente (aucune duplication)."""
+    roles_by_name = {}
+    for role_data in DEFAULT_ROLES:
+        stmt = select(Role).where(Role.name == role_data["name"])
+        existing = session.execute(stmt).scalar_one_or_none()
+        if existing is None:
+            new_role = Role(name=role_data["name"], description=role_data["description"])
+            session.add(new_role)
+            session.flush()
+            roles_by_name[role_data["name"]] = new_role
+            logger.info("Rôle créé : %s", role_data["name"])
+        else:
+            roles_by_name[role_data["name"]] = existing
+    return roles_by_name
+
+
+def seed_environments(session: Session) -> dict[str, Environment]:
+    """Initialise les environnements de manière idempotente (aucune duplication)."""
+    envs_by_name = {}
+    for env_data in DEFAULT_ENVIRONMENTS:
+        stmt = select(Environment).where(Environment.name == env_data["name"])
+        existing = session.execute(stmt).scalar_one_or_none()
+        if existing is None:
+            new_env = Environment(
+                name=env_data["name"],
+                description=env_data["description"],
+                is_production=env_data["is_production"],
+            )
+            session.add(new_env)
+            session.flush()
+            envs_by_name[env_data["name"]] = new_env
+            logger.info("Environnement créé : %s", env_data["name"])
+        else:
+            envs_by_name[env_data["name"]] = existing
+    return envs_by_name
+
+
+def init_db_seeds(session: Session) -> None:
+    """Exécute tous les seeds idempotents."""
+    seed_roles(session)
+    seed_environments(session)
+    session.commit()

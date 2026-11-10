@@ -12,7 +12,7 @@ if str(_app_root) not in sys.path:
 
 from app.core.config import get_settings
 from app.database import engine
-from app.database.models.base import Base
+from app.database.models import Base
 
 config = context.config
 

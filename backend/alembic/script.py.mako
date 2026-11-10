@@ -1,11 +1,11 @@
 """${message}
 
-Revision ID: ${down_revision}
-Revises: ${up_revision}
+Revision ID: ${up_revision}
+Revises: ${down_revision}
 Create Date: ${create_date}
 
 """
-from typing import Union
+from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
@@ -19,10 +19,8 @@ depends_on: Union[str, Sequence[str], None] = ${repr(depends_on)}
 
 
 def upgrade() -> None:
-    ${message}
-
-    pass
+    ${upgrades if upgrades else "pass"}
 
 
 def downgrade() -> None:
-    pass
+    ${downgrades if downgrades else "pass"}

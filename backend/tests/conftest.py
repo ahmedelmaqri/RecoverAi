@@ -1,13 +1,12 @@
 from collections.abc import AsyncGenerator, Generator
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.config import get_settings
 from app.database import get_db
-from app.database.models.base import Base
+from app.database.models import Base
 from app.main import app
 
 # Base de données isolée en mémoire pour les tests Pytest
@@ -18,6 +17,15 @@ test_engine = create_engine(
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
+
+
+# Activer la vérification des clés étrangères pour SQLite
+@event.listens_for(test_engine, "connect")
+def set_sqlite_pragma(dbapi_connection, connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
 
 TestingSessionLocal = sessionmaker(
     bind=test_engine,

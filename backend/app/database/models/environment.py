@@ -1,5 +1,5 @@
 from typing import TYPE_CHECKING, List
-from sqlalchemy import Boolean, CheckConstraint, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.database.models.base import Base, TimestampMixin
@@ -18,12 +18,21 @@ class Environment(Base, TimestampMixin):
             "(name = 'production' AND is_production = true) OR (name != 'production' AND is_production = false)",
             name="chk_environment_production_consistency",
         ),
+        CheckConstraint(
+            "is_production = false OR auto_remediate_low_risk = false",
+            name="chk_environment_production_no_auto_remediation",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     description: Mapped[str] = mapped_column(String(255), nullable=True)
     is_production: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Politique (cahier §5.2) : remédiation automatique des actions à faible risque.
+    # Toujours False en production ; les actions à risque élevé exigent toujours une approbation.
+    auto_remediate_low_risk: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     # Relation vers les applications avec restriction pour protéger l'historique
     applications: Mapped[List["Application"]] = relationship(

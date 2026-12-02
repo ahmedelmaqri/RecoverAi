@@ -24,16 +24,19 @@ DEFAULT_ENVIRONMENTS = [
         "name": "development",
         "description": "Environnement de développement local et bac à sable.",
         "is_production": False,
+        "auto_remediate_low_risk": True,
     },
     {
         "name": "testing",
         "description": "Environnement de test, validation et intégration.",
         "is_production": False,
+        "auto_remediate_low_risk": True,
     },
     {
         "name": "production",
         "description": "Environnement de production avec exigences de sécurité strictes et approbations obligatoires.",
         "is_production": True,
+        "auto_remediate_low_risk": False,
     },
 ]
 
@@ -66,6 +69,7 @@ def seed_environments(session: Session) -> dict[str, Environment]:
                 name=env_data["name"],
                 description=env_data["description"],
                 is_production=env_data["is_production"],
+                auto_remediate_low_risk=env_data["auto_remediate_low_risk"],
             )
             session.add(new_env)
             session.flush()

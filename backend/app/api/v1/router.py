@@ -2,10 +2,14 @@
 from fastapi import APIRouter
 
 from app.modules.auth.router import router as auth_router
+from app.modules.environments.router import router as environments_router
+from app.modules.users.router import router as users_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 
 # Enregistrement des sous-routeurs de modules
 api_v1_router.include_router(auth_router)
+api_v1_router.include_router(users_router)
+api_v1_router.include_router(environments_router)
 
 __all__ = ["api_v1_router"]

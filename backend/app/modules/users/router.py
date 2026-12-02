@@ -1,0 +1,75 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.orm import Session
+
+from app.core.pagination import Page, PaginationParams
+from app.core.permissions import require_admin
+from app.database import get_db
+from app.database.models import User
+from app.modules.users import service
+from app.modules.users.schemas import UserCreate, UserResponse, UserUpdate
+
+router = APIRouter(prefix="/users", tags=["Users"])
+
+AdminUser = Annotated[User, Depends(require_admin)]
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _to_response(user: User) -> UserResponse:
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role.name,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+    )
+
+
+@router.get("", response_model=Page[UserResponse], summary="Lister les utilisateurs")
+def list_users(
+    _: AdminUser,
+    db: DbSession,
+    pagination: Annotated[PaginationParams, Depends()],
+) -> Page[UserResponse]:
+    users, total = service.list_users(db, pagination.limit, pagination.offset)
+    return Page[UserResponse](
+        items=[_to_response(u) for u in users],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+
+
+@router.post(
+    "",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Créer un utilisateur",
+)
+def create_user(payload: UserCreate, _: AdminUser, db: DbSession) -> UserResponse:
+    return _to_response(service.create_user(db, payload))
+
+
+@router.get("/{user_id}", response_model=UserResponse, summary="Consulter un utilisateur")
+def get_user(user_id: int, _: AdminUser, db: DbSession) -> UserResponse:
+    return _to_response(service.get_user(db, user_id))
+
+
+@router.patch("/{user_id}", response_model=UserResponse, summary="Modifier un utilisateur")
+def update_user(user_id: int, payload: UserUpdate, actor: AdminUser, db: DbSession) -> UserResponse:
+    user = service.get_user(db, user_id)
+    return _to_response(service.update_user(db, user, payload, actor))
+
+
+@router.delete(
+    "/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Supprimer un utilisateur",
+)
+def delete_user(user_id: int, actor: AdminUser, db: DbSession) -> Response:
+    user = service.get_user(db, user_id)
+    service.delete_user(db, user, actor)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

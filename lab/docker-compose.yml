@@ -42,6 +42,9 @@ services:
       LAB_FAULT_TOKEN: ${LAB_FAULT_TOKEN:-change_me_lab_fault_token}
     ports:
       - "18080:8000"
+    labels:
+      # Health check HTTP lu par la collecte de RecoverAI (lot 3.2), via le port publié sur l'hôte.
+      recoverai.healthcheck.url: "http://host.docker.internal:18080/health"
     mem_limit: 256m
     memswap_limit: 256m  # pas de swap : l'OOM arrive vite et proprement
     cpus: 0.5

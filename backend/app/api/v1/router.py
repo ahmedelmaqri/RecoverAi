@@ -5,6 +5,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.discovery.router import infrastructure_router
 from app.modules.discovery.router import router as discovery_router
 from app.modules.environments.router import router as environments_router
+from app.modules.monitoring.router import router as monitoring_router
 from app.modules.users.router import router as users_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
@@ -15,5 +16,6 @@ api_v1_router.include_router(users_router)
 api_v1_router.include_router(environments_router)
 api_v1_router.include_router(discovery_router)
 api_v1_router.include_router(infrastructure_router)
+api_v1_router.include_router(monitoring_router)
 
 __all__ = ["api_v1_router"]

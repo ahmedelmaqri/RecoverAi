@@ -1,0 +1,85 @@
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.exceptions import ResourceNotFoundException
+from app.core.permissions import require_operator_or_admin
+from app.database import get_db
+from app.database.models import Container, HealthCheckResult, MetricSample, User
+from app.modules.monitoring.collector import monitored_containers
+from app.modules.monitoring.schemas import (
+    ContainerMetrics,
+    ContainerOverview,
+    HealthCheckResponse,
+    MetricSampleResponse,
+)
+
+router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
+
+DbSession = Annotated[Session, Depends(get_db)]
+MemberUser = Annotated[User, Depends(require_operator_or_admin)]
+
+
+def _latest(db: Session, model, container_id: int, column):
+    return db.execute(
+        select(model).where(model.container_id == container_id).order_by(column.desc()).limit(1)
+    ).scalar_one_or_none()
+
+
+@router.get("/overview", response_model=list[ContainerOverview], summary="Dernière mesure de chaque conteneur surveillé")
+def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
+    result = []
+    for container in monitored_containers(db):
+        sample = _latest(db, MetricSample, container.id, MetricSample.collected_at)
+        check = _latest(db, HealthCheckResult, container.id, HealthCheckResult.checked_at)
+        result.append(
+            ContainerOverview(
+                container_id=container.id,
+                name=container.name,
+                application=container.application.name,
+                latest_sample=MetricSampleResponse.model_validate(sample) if sample else None,
+                latest_health_check=HealthCheckResponse.model_validate(check) if check else None,
+            )
+        )
+    return result
+
+
+@router.get(
+    "/containers/{container_id}/metrics",
+    response_model=ContainerMetrics,
+    summary="Historique des mesures d'un conteneur",
+)
+def container_metrics(
+    container_id: int,
+    _: MemberUser,
+    db: DbSession,
+    minutes: Annotated[int, Query(ge=1, le=7 * 24 * 60)] = 60,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 1000,
+) -> ContainerMetrics:
+    container = db.execute(
+        select(Container).options(selectinload(Container.application)).where(Container.id == container_id)
+    ).scalar_one_or_none()
+    if container is None:
+        raise ResourceNotFoundException("Conteneur introuvable.")
+
+    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    samples = db.execute(
+        select(MetricSample)
+        .where(MetricSample.container_id == container_id, MetricSample.collected_at >= since)
+        .order_by(MetricSample.collected_at.desc())
+        .limit(limit)
+    ).scalars().all()
+    checks = db.execute(
+        select(HealthCheckResult)
+        .where(HealthCheckResult.container_id == container_id, HealthCheckResult.checked_at >= since)
+        .order_by(HealthCheckResult.checked_at.desc())
+        .limit(limit)
+    ).scalars().all()
+    return ContainerMetrics(
+        container_id=container_id,
+        samples=[MetricSampleResponse.model_validate(s) for s in reversed(samples)],
+        health_checks=[HealthCheckResponse.model_validate(c) for c in reversed(checks)],
+    )

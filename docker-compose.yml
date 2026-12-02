@@ -1,6 +1,27 @@
 # Nom fixe : la découverte Docker exclut toujours ce projet (RECOVERAI_COMPOSE_PROJECT).
 name: recoverai
 
+# Variables partagées par l'API, le worker Celery et Celery Beat.
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-dev}
+  DEBUG: ${DEBUG:-false}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://recoverai:recoverable_local_pwd@db:5432/recoverai}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  JWT_SECRET: ${JWT_SECRET:-change_me_local_dev_only_recoverai_jwt_secret}
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+  JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+  FRONTEND_API_BASE_URL: ${FRONTEND_API_BASE_URL:-http://localhost:8000/api}
+  CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
+  INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+  INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+  LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+  LOGIN_LOCKOUT_WINDOW_SECONDS: ${LOGIN_LOCKOUT_WINDOW_SECONDS:-300}
+  RECOVERAI_COMPOSE_PROJECT: ${RECOVERAI_COMPOSE_PROJECT:-recoverai}
+  CHAOS_LAB_COMPOSE_PROJECT: ${CHAOS_LAB_COMPOSE_PROJECT:-recoverai-lab}
+  COLLECTION_INTERVAL_SECONDS: ${COLLECTION_INTERVAL_SECONDS:-15}
+  DISCOVERY_INTERVAL_SECONDS: ${DISCOVERY_INTERVAL_SECONDS:-300}
+  METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-7}
+
 services:
   db:
     image: postgres:16-alpine
@@ -45,22 +66,10 @@ services:
       - ./backend:/app
       # Lecture de l'API Docker pour la découverte (lot 2.2). Le code n'utilise que des appels en lecture.
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    environment:
-      APP_ENV: ${APP_ENV:-dev}
-      DEBUG: ${DEBUG:-false}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://recoverai:recoverable_local_pwd@db:5432/recoverai}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      JWT_SECRET: ${JWT_SECRET:-change_me_local_dev_only_recoverai_jwt_secret}
-      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-30}
-      FRONTEND_API_BASE_URL: ${FRONTEND_API_BASE_URL:-http://localhost:8000/api}
-      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
-      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
-      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
-      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
-      LOGIN_LOCKOUT_WINDOW_SECONDS: ${LOGIN_LOCKOUT_WINDOW_SECONDS:-300}
-      RECOVERAI_COMPOSE_PROJECT: ${RECOVERAI_COMPOSE_PROJECT:-recoverai}
-      CHAOS_LAB_COMPOSE_PROJECT: ${CHAOS_LAB_COMPOSE_PROJECT:-recoverai-lab}
+    environment: *backend-env
+    # host.docker.internal sert aux health checks HTTP des applications surveillées (ports publiés sur l'hôte).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:
@@ -74,6 +83,45 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    networks:
+      - recoverai-net
+
+  # Collecte (15 s), découverte (5 min) et purge (24 h) — lot 3.2.
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+      # Lecture seule de l'API Docker (stats, état, logs). Aucune action corrective ici.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    networks:
+      - recoverai-net
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+    environment: *backend-env
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
     networks:
       - recoverai-net
 

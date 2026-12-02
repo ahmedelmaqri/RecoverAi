@@ -1,3 +1,6 @@
+# Nom fixe : la découverte Docker exclut toujours ce projet (RECOVERAI_COMPOSE_PROJECT).
+name: recoverai
+
 services:
   db:
     image: postgres:16-alpine
@@ -40,6 +43,8 @@ services:
     restart: unless-stopped
     volumes:
       - ./backend:/app
+      # Lecture de l'API Docker pour la découverte (lot 2.2). Le code n'utilise que des appels en lecture.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
       APP_ENV: ${APP_ENV:-dev}
       DEBUG: ${DEBUG:-false}
@@ -54,6 +59,8 @@ services:
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
       LOGIN_LOCKOUT_WINDOW_SECONDS: ${LOGIN_LOCKOUT_WINDOW_SECONDS:-300}
+      RECOVERAI_COMPOSE_PROJECT: ${RECOVERAI_COMPOSE_PROJECT:-recoverai}
+      CHAOS_LAB_COMPOSE_PROJECT: ${CHAOS_LAB_COMPOSE_PROJECT:-recoverai-lab}
     ports:
       - "8000:8000"
     depends_on:

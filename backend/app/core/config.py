@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     initial_admin_email: Optional[str] = None
     initial_admin_password: Optional[str] = None
 
+    # Découverte Docker (lot 2.2)
+    # Projet Compose de RecoverAI lui-même : jamais découvert ni ciblé.
+    recoverai_compose_project: str = "recoverai"
+    # Seul projet dont les conteneurs peuvent devenir cibles du Chaos Lab.
+    chaos_lab_compose_project: str = "recoverai-lab"
+
 
 @lru_cache
 def get_settings() -> Settings:

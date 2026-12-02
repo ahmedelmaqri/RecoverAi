@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -58,6 +61,44 @@ def test_environment_production_consistency_check(db_session: Session):
 
     with pytest.raises(ValueError, match="Incohérence"):
         Environment(name="development", is_production=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "is_production", "accepted"),
+    [
+        ("production", True, True),
+        ("development", False, True),
+        ("production", False, False),
+        ("testing", True, False),
+    ],
+)
+def test_environment_check_constraint_at_database_level(
+    db_session: Session, name: str, is_production: bool, accepted: bool
+):
+    """Vérifie la contrainte CHECK en base, en contournant le validateur Python."""
+    stmt = text("INSERT INTO environments (name, is_production) VALUES (:name, :is_production)")
+    params = {"name": name, "is_production": is_production}
+    if accepted:
+        db_session.execute(stmt, params)
+        db_session.commit()
+    else:
+        with pytest.raises(IntegrityError):
+            db_session.execute(stmt, params)
+            db_session.commit()
+        db_session.rollback()
+
+
+def test_environment_check_constraint_matches_migration():
+    """Garantit que la contrainte du modèle est identique à celle de la migration Alembic."""
+    migration = (
+        Path(__file__).resolve().parents[1]
+        / "alembic" / "versions" / "74dfddddea08_create_core_models_role_user_env_app_.py"
+    ).read_text(encoding="utf-8")
+    constraint = next(
+        c for c in Environment.__table__.constraints
+        if c.name == "chk_environment_production_consistency"
+    )
+    assert str(constraint.sqltext) in migration
 
 
 def test_user_creation_and_relations(db_session: Session):

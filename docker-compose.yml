@@ -42,12 +42,18 @@ services:
       - ./backend:/app
     environment:
       APP_ENV: ${APP_ENV:-dev}
+      DEBUG: ${DEBUG:-false}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://recoverai:recoverable_local_pwd@db:5432/recoverai}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      JWT_SECRET: ${JWT_SECRET:-reak Chugged changeThisValueLocally}
+      JWT_SECRET: ${JWT_SECRET:-change_me_local_dev_only_recoverai_jwt_secret}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-30}
       FRONTEND_API_BASE_URL: ${FRONTEND_API_BASE_URL:-http://localhost:8000/api}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_LOCKOUT_WINDOW_SECONDS: ${LOGIN_LOCKOUT_WINDOW_SECONDS:-300}
     ports:
       - "8000:8000"
     depends_on:

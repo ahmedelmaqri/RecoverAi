@@ -5,11 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
-from app.core.security import (
-    create_access_token,
-    hash_password,
-    verify_password,
-)
+from app.core.security import hash_password, verify_password
 from app.database.models import Role, User
 
 logger = logging.getLogger("recoverai.auth")

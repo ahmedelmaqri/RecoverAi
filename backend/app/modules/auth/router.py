@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.permissions import get_current_user
+from app.core.rate_limit import LoginAttemptLimiter, get_login_limiter
 from app.core.security import create_access_token
 from app.database import get_db
 from app.database.models import User
@@ -26,20 +27,36 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 )
 def login(
     payload: LoginRequest,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
+    limiter: Annotated[LoginAttemptLimiter, Depends(get_login_limiter)],
 ) -> TokenResponse:
     """Authentifie un utilisateur avec son email et son mot de passe.
 
-    Renvoie un jeton d'accès Bearer JWT valable 30 minutes.
+    Renvoie un jeton d'accès Bearer JWT (durée : JWT_ACCESS_TOKEN_EXPIRE_MINUTES).
+    Après trop d'échecs pour un même couple IP + email, renvoie 429.
     """
+    client_ip = request.client.host if request.client else "unknown"
+    limiter_key = f"{client_ip}|{payload.email}"
+
+    retry_after = limiter.retry_after(limiter_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de tentatives de connexion. Réessayez plus tard.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user = authenticate_user(db, payload.email, payload.password)
     if not user:
+        limiter.register_failure(limiter_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiants invalides.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    limiter.reset(limiter_key)
     settings = get_settings()
     role_name = user.role.name if user.role else "operator"
     token = create_access_token(user_id=user.id, role=role_name)

@@ -5,6 +5,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.rate_limit import get_login_limiter
 from app.database import get_db
 from app.database.models import Base
 from app.main import app
@@ -40,6 +41,14 @@ def init_test_db():
     Base.metadata.create_all(bind=test_engine)
     yield
     Base.metadata.drop_all(bind=test_engine)
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    """Évite que les échecs de connexion d'un test ne bloquent les tests suivants."""
+    get_login_limiter().clear()
+    yield
+    get_login_limiter().clear()
 
 
 @pytest.fixture

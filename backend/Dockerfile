@@ -17,4 +17,5 @@ EXPOSE 8000
 ENV PYTHONUNBUFFERED=1
 ENV APP_ENV=dev
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# Migrations + seeds + admin initial (idempotents), puis démarrage de l'API.
+CMD ["sh", "-c", "python -m app.database.bootstrap && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]

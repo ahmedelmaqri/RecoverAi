@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 30
 
+    # Limitation des tentatives de connexion (échecs par IP + email)
+    login_max_attempts: int = Field(default=5, ge=1)
+    login_lockout_window_seconds: int = Field(default=300, ge=1)
+
     # CORS
     cors_origins: List[str] = Field(
         default=["http://localhost:5173", "http://127.0.0.1:5173"]

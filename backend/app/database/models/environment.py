@@ -15,7 +15,7 @@ class Environment(Base, TimestampMixin):
 
     __table_args__ = (
         CheckConstraint(
-            "(name = 'production' AND is_production = 1) OR (name != 'production' AND is_production = 0)",
+            "(name = 'production' AND is_production = true) OR (name != 'production' AND is_production = false)",
             name="chk_environment_production_consistency",
         ),
     )

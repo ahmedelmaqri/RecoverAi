@@ -24,3 +24,27 @@ class UnauthorizedActionException(RecoverAIException):
 class PreconditionFailedException(RecoverAIException):
     """Levée lorsqu'une précondition requise n'est pas remplie."""
     pass
+
+
+class ConflictException(RecoverAIException):
+    """Levée lorsqu'une opération entre en conflit avec l'état actuel (doublon, règle métier)."""
+    pass
+
+
+def register_exception_handlers(app) -> None:
+    """Traduit les exceptions applicatives en réponses HTTP JSON."""
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    status_by_exception = {
+        ResourceNotFoundException: status.HTTP_404_NOT_FOUND,
+        UnauthorizedActionException: status.HTTP_403_FORBIDDEN,
+        PreconditionFailedException: status.HTTP_409_CONFLICT,
+        ConflictException: status.HTTP_409_CONFLICT,
+    }
+
+    for exception_class, status_code in status_by_exception.items():
+        def handler(request: Request, exc: RecoverAIException, _code: int = status_code) -> JSONResponse:
+            return JSONResponse(status_code=_code, content={"detail": exc.message})
+
+        app.add_exception_handler(exception_class, handler)

@@ -1,6 +1,8 @@
 from typing import Optional
-import re
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.validators import normalize_email
 
 
 class LoginRequest(BaseModel):
@@ -11,12 +13,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email_format(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        # Regex standard pour format email valide (supportant aussi les domaines locaux de test/intranet)
-        pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-        if not re.match(pattern, cleaned):
-            raise ValueError("Format d'adresse email invalide.")
-        return cleaned
+        return normalize_email(v)
 
 
 class TokenResponse(BaseModel):

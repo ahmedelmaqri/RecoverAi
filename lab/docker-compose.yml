@@ -1,0 +1,79 @@
+# Application de laboratoire de RecoverAI (cahier des charges §5.12).
+# Lancement : docker compose -f lab/docker-compose.yml up -d --build
+#
+# - Projet séparé « recoverai-lab » : seul projet dont les conteneurs peuvent
+#   devenir cibles du Chaos Lab (is_chaos_target).
+# - Limites mem_limit / cpus : une panne simulée ne peut jamais saturer le PC.
+#   memswap_limit = mem_limit : sans swap, une fuite mémoire finit vite en OOMKill.
+# - lab-api et lab-db n'ont pas de redémarrage automatique : c'est RecoverAI qui
+#   doit détecter et rétablir (la baseline B0 « restart: always » sera mesurée à part).
+# - Pas de label recoverai.environment : le lab est proposé en production, comme
+#   dans le scénario de démonstration (§11), l'Admin peut le changer à la validation.
+name: recoverai-lab
+
+services:
+  lab-db:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:-lab_local_pwd}
+      POSTGRES_DB: lab
+    volumes:
+      - lab_db_data:/var/lib/postgresql/data
+    mem_limit: 256m
+    memswap_limit: 256m  # pas de swap : l'OOM arrive vite et proprement
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - lab-net
+
+  lab-api:
+    build: ./lab-api
+    image: recoverai-lab-api:dev
+    restart: "no"
+    environment:
+      LAB_DATABASE_URL: postgresql://lab:${LAB_DB_PASSWORD:-lab_local_pwd}@lab-db:5432/lab
+      # Jeton exigé dans l'en-tête X-Lab-Token des endpoints /faults (vide = pannes désactivées).
+      LAB_FAULT_TOKEN: ${LAB_FAULT_TOKEN:-change_me_lab_fault_token}
+    ports:
+      - "18080:8000"
+    mem_limit: 256m
+    memswap_limit: 256m  # pas de swap : l'OOM arrive vite et proprement
+    cpus: 0.5
+    depends_on:
+      lab-db:
+        condition: service_healthy
+    networks:
+      - lab-net
+
+  lab-load:
+    build: ./lab-load
+    image: recoverai-lab-load:dev
+    restart: unless-stopped
+    environment:
+      LAB_API_URL: http://lab-api:8000
+      LOAD_BASE_RPS: ${LOAD_BASE_RPS:-4}
+      LOAD_PERIOD_SECONDS: ${LOAD_PERIOD_SECONDS:-900}
+      LOAD_MAX_RPS: ${LOAD_MAX_RPS:-20}
+      LOAD_SEED: ${LOAD_SEED:-}
+    mem_limit: 64m
+    cpus: 0.25
+    depends_on:
+      - lab-api
+    # Le générateur n'est jamais une cible de panne ni de remédiation.
+    labels:
+      recoverai.ignore: "true"
+    networks:
+      - lab-net
+
+networks:
+  lab-net:
+    driver: bridge
+
+volumes:
+  lab_db_data:

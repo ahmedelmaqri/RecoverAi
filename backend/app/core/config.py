@@ -1,0 +1,49 @@
+from functools import lru_cache
+from typing import List, Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Environnement et mode debug
+    app_env: str = "dev"
+    debug: bool = False
+    app_name: str = "RecoverAI"
+    app_version: str = "0.1.0"
+
+    # Base de données PostgreSQL
+    database_url: str = "postgresql+psycopg2://recoverai:recoverable_local_pwd@db:5432/recoverai"
+    test_database_url: Optional[str] = "sqlite:///:memory:"
+
+    # Cache & Broker Redis
+    redis_url: str = "redis://redis:6379/0"
+
+    # Sécurité & Authentification JWT (Argon2 pour le hash)
+    jwt_secret: str = "change_me_super_secret_local_key_recoverai_2026"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 30
+
+    # Limitation des tentatives de connexion (échecs par IP + email)
+    login_max_attempts: int = Field(default=5, ge=1)
+    login_lockout_window_seconds: int = Field(default=300, ge=1)
+
+    # CORS
+    cors_origins: List[str] = Field(
+        default=["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    # Administrateur initial (optionnel via variables d'environnement)
+    initial_admin_email: Optional[str] = None
+    initial_admin_password: Optional[str] = None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

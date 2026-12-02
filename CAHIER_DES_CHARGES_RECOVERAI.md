@@ -1,13 +1,20 @@
 # CAHIER DES CHARGES TECHNIQUE ET FONCTIONNEL
 # Projet RecoverAI
 
-**Version :** 1.0  
-**Date :** Novembre 2026  
-**Type :** Projet de fin d'études — Cycle ingénieur  
-**Durée de réalisation :** 2 mois  
-**Équipe :** 2 étudiants ingénieurs  
-**Langue du projet et de la documentation :** Français  
+**Version :** 2.0 (remplace la version 1.0 de novembre 2026)
+**Date :** Décembre 2026
+**Type :** Projet de fin d'études — Cycle ingénieur
+**Durée de réalisation :** 2 mois
+**Équipe :** 2 étudiants ingénieurs
+**Langue du projet et de la documentation :** Français
 **Nom du projet :** RecoverAI
+
+> **Ce qui change par rapport à la v1.0**
+> 1. L'intelligence devient **mesurable** : détection d'anomalies (z-score, z-score robuste, Isolation Forest) et classification des causes (apprentissage supervisé), évaluées par **précision, rappel, F1, matrice de confusion, PR-AUC et score de Brier**.
+> 2. Le **Chaos Lab devient central** : chaque panne injectée produit une **vérité terrain étiquetée**. C'est elle qui permet d'entraîner et d'évaluer les modèles.
+> 3. Une **boucle d'apprentissage contrôlée** est ajoutée : retours de l'Admin, réentraînement, et promotion d'un nouveau modèle uniquement s'il fait mieux sur le jeu de test (champion / challenger).
+> 4. Une **étude expérimentale comparative** est ajoutée : baselines, hypothèses chiffrées, protocole reproductible.
+> 5. Le **périmètre P0 est réduit** au scénario de bout en bout. Prometheus, WebSocket, notifications et rapports PDF passent en P1.
 
 ---
 
@@ -15,36 +22,50 @@
 
 ## 1.1 Contexte
 
-Dans les environnements informatiques modernes, les applications sont fréquemment déployées dans des conteneurs Docker. Leur fonctionnement nécessite une surveillance continue afin de détecter les pannes, les anomalies de consommation des ressources, les problèmes de disponibilité et les défaillances des dépendances.
+Les applications modernes sont déployées dans des conteneurs Docker. Pour qu'elles restent disponibles, il faut détecter les pannes, comprendre leur cause et appliquer la bonne correction rapidement.
 
-La résolution de ces incidents nécessite souvent une intervention manuelle de la part des administrateurs système et des équipes DevOps.
+Les mécanismes existants répondent mal à ce besoin :
 
-RecoverAI vise à proposer une plateforme intelligente de supervision et de gestion des incidents capable de détecter les anomalies, analyser les causes probables, recommander des actions correctives et exécuter certaines remédiations de manière contrôlée.
+- `restart: always` (Docker) ou les sondes Kubernetes **redémarrent sans comprendre**. Une base de données indisponible provoque une boucle de redémarrages de l'API qui ne règle rien.
+- Les alertes à seuil fixe (CPU > 90 %) produisent **beaucoup de faux positifs** et ne disent pas quelle est la cause.
+- Les plateformes AIOps commerciales sont payantes, opaques, et n'expliquent pas leurs décisions.
 
-## 1.2 Objectif principal
+## 1.2 Problématique
 
-Développer une plateforme centralisée permettant de :
+> **Peut-on, sur une infrastructure Docker locale et sans service cloud, détecter les incidents plus tôt et avec moins de fausses alertes que des seuils statiques, identifier automatiquement leur cause probable de façon explicable et mesurée, et réduire le temps de rétablissement par une remédiation contrôlée ?**
 
-- Découvrir automatiquement les applications Docker.
-- Surveiller leur état et leurs performances.
-- Détecter les incidents et les anomalies.
-- Corréler les alertes liées à un même problème.
-- Identifier les causes probables des incidents.
-- Recommander des actions correctives explicables.
-- Exécuter des remédiations selon des politiques de sécurité.
-- Vérifier le rétablissement des services.
-- Conserver un historique exploitable des incidents.
-- Mesurer l'efficacité des mécanismes de détection et de remédiation.
+## 1.3 Objectif principal
 
-RecoverAI doit être une plateforme démontrable localement, entièrement conteneurisée et indépendante de services cloud payants ou d'API d'intelligence artificielle externes.
+Concevoir et évaluer une plateforme **AIOps explicable** qui :
 
-## 1.3 Positionnement
+1. Découvre les applications Docker et ne surveille que celles validées par un Admin.
+2. Collecte des métriques, des health checks et des signaux de logs.
+3. **Détecte les anomalies** en combinant règles, statistiques (z-score) et apprentissage non supervisé (Isolation Forest).
+4. **Classe la cause probable** de l'incident par apprentissage supervisé, avec une confiance **calibrée** et les preuves associées.
+5. **Recommande** des actions d'un catalogue autorisé, classées selon leur taux de réussite historique.
+6. **Exécute** la remédiation selon des politiques de risque, avec approbation pour les actions sensibles.
+7. **Vérifie** le rétablissement réel du service, indépendamment de l'exécution.
+8. **Apprend** des retours de l'Admin, sans jamais déployer un modèle moins performant que le modèle en place.
+9. **Mesure** sa propre performance (F1, MTTD, MTTR) face à des baselines, sur des pannes injectées et étiquetées.
 
-RecoverAI est une plateforme de type :
+## 1.4 Contributions attendues (ce que le jury doit retenir)
 
-**Intelligent Docker Monitoring + Incident Management + Explainable Diagnosis + Controlled Self-Healing.**
+| # | Contribution | Preuve attendue |
+|---|---|---|
+| C1 | Détection hybride (règles + z-score robuste + Isolation Forest) | F1 de détection supérieur aux seuils statiques, à rappel égal ou meilleur |
+| C2 | Diagnostic des causes par apprentissage supervisé, explicable et calibré | Macro-F1, matrice de confusion, score de Brier, preuves affichées |
+| C3 | Génération automatique de données étiquetées par le Chaos Lab | Jeu de données reproductible, versionné, avec son protocole |
+| C4 | Boucle d'apprentissage contrôlée (champion / challenger) | Historique des versions de modèle et de leurs métriques |
+| C5 | Remédiation sûre avec vérification du rétablissement | MTTR mesuré face à `restart: always` et à une intervention manuelle simulée |
 
-L'intelligence repose principalement sur des règles, des analyses statistiques et l'exploitation des historiques. Le système ne doit jamais prétendre qu'une cause est certaine lorsqu'il ne dispose que d'indices.
+## 1.5 Positionnement honnête
+
+RecoverAI est une plateforme **Docker Monitoring + Incident Management + AIOps explicable + Self-Healing contrôlé**.
+
+- L'« intelligence » repose sur des **statistiques** et sur des **modèles d'apprentissage automatique classiques** (scikit-learn), entraînés localement et **évalués quantitativement**.
+- Aucun modèle de langage n'est nécessaire. Aucune API IA externe n'est utilisée.
+- Le système ne présente **jamais une cause comme certaine**. Il affiche une **cause probable**, une confiance calibrée et les preuves.
+- Toute métrique de performance annoncée doit être **reproductible** à partir du protocole de la section 7.
 
 ---
 
@@ -52,214 +73,136 @@ L'intelligence repose principalement sur des règles, des analyses statistiques 
 
 ## 2.1 Contraintes principales
 
-- Durée maximale : 2 mois.
-- Équipe : 2 développeurs.
-- Exécution locale avec Docker Compose.
-- Aucun service cloud payant obligatoire.
-- Aucune API IA payante.
-- Architecture compréhensible et maintenable.
-- Utilisation d'Antigravity comme agent de développement.
-- Économie de tokens : prompts ciblés, documentation centralisée, pas de répétition inutile.
-- Livraison d'une application réellement fonctionnelle.
+- Durée maximale : 2 mois. Équipe : 2 développeurs.
+- Exécution locale avec Docker Compose, sur une seule machine hôte.
+- Aucun service cloud payant, aucune API IA payante.
+- Bibliothèques d'apprentissage gratuites et locales uniquement : **scikit-learn, NumPy, pandas, joblib**.
+- Architecture compréhensible et maintenable : monolithe modulaire.
+- Utilisation d'un agent de développement (Antigravity, Claude Code) encadré par les règles de la section 12.
+- Livraison d'une application **réellement fonctionnelle** et de **résultats expérimentaux réels**.
 
 ## 2.2 Périmètre technique
 
-La première version prend en charge :
+- Une machine hôte, plusieurs applications Docker Compose, plusieurs conteneurs par application.
+- Trois environnements logiques : Development, Testing, Production.
+- Une **application de laboratoire** fournie avec le projet (section 5.13), seule cible autorisée pour les pannes injectées.
 
-- Une seule machine hôte.
-- Plusieurs applications Docker Compose.
-- Plusieurs conteneurs par application.
-- Des environnements logiques : Development, Testing et Production.
-- Des politiques de surveillance et de remédiation distinctes.
-
-Kubernetes, les infrastructures multi-hôtes et les architectures distribuées ne font pas partie du périmètre obligatoire.
+Hors périmètre : Kubernetes, multi-hôtes, architectures distribuées, deep learning.
 
 ## 2.3 Niveaux de priorité
 
-### P0 — Fonctionnalités obligatoires
+### P0 — Obligatoire (le scénario de démonstration et l'étude expérimentale)
 
-Ces fonctionnalités doivent être développées et testées :
+1. Authentification, RBAC Admin/Operator, audit. *(déjà réalisé en partie : lots 1.1 à 1.4)*
+2. Environnements et gestion des utilisateurs.
+3. Découverte Docker et validation par l'Admin.
+4. Collecte des métriques (API Docker), health checks HTTP, vérification des dépendances, signaux de logs.
+5. Application de laboratoire et générateur de charge.
+6. Chaos Lab : scénarios de panne étiquetés.
+7. Détection : règles + z-score robuste + Isolation Forest.
+8. Alertes et regroupement simple en incident.
+9. Diagnostic : classification supervisée des causes, avec preuves.
+10. Recommandations depuis un catalogue autorisé.
+11. Approbations et remédiation contrôlée.
+12. Vérification du rétablissement.
+13. Cycle de vie des incidents.
+14. Module d'évaluation : jeux de données, entraînement, métriques, versions de modèle.
+15. Dashboard opérationnel et page « Performance des modèles ».
 
-1. Authentification et autorisation.
-2. Gestion des applications et conteneurs Docker.
-3. Découverte des applications.
-4. Collecte et monitoring.
-5. Détection des incidents.
-6. Corrélation des alertes.
-7. Diagnostic explicable.
-8. Recommandations correctives.
-9. Gestion des approbations.
-10. Exécution contrôlée des remédiations.
-11. Vérification du rétablissement.
-12. Gestion du cycle de vie des incidents.
-13. Historique et audit.
-14. Dashboard opérationnel.
+### P1 — Important (après validation du P0)
 
-### P1 — Fonctionnalités importantes
+- Retours de l'Admin sur les diagnostics et réentraînement champion / challenger (C4).
+- Corrélation avancée par dépendances entre applications.
+- Recherche d'incidents similaires (plus proches voisins sur les vecteurs de caractéristiques).
+- WebSocket temps réel (le P0 utilise un rafraîchissement périodique).
+- Notifications internes.
+- Export Prometheus / Grafana.
+- Export des rapports CSV/PDF.
 
-À développer après validation du P0 :
+### P2 — Facultatif
 
-- Notifications.
-- Analytics et indicateurs de performance.
-- Gestion des environnements.
-- Scénarios de Chaos Engineering.
-- Export de rapports CSV/PDF.
-- Recherche d'incidents similaires.
+- Explications locales SHAP.
+- Modèles séquentiels (LSTM, autoencodeur).
+- Prévision de pannes (time-to-failure).
+- Ollama pour rédiger des résumés d'incident.
+- Backup Manager.
 
-### P2 — Extensions facultatives
-
-À réaliser uniquement si le temps le permet :
-
-- Ollama et modèle local.
-- Analyse prédictive avancée.
-- Apprentissage automatique plus poussé.
-- Backup Manager avancé.
-- Mécanismes complexes de rollback.
-- Intégrations externes supplémentaires.
-
-Aucune fonctionnalité P2 ne doit retarder la livraison du P0.
+Aucune fonctionnalité P1 ou P2 ne doit retarder le P0.
 
 ---
 
 # 3. Architecture technique
 
-## 3.1 Stack technologique retenue
+## 3.1 Stack technologique
 
-### Frontend
-
-- React.
-- TypeScript.
-- Vite.
-- Interface responsive.
-- Communication REST et WebSocket.
-
-### Backend
-
-- Python 3.12.
-- FastAPI.
-- Pydantic.
-- Pydantic Settings.
-- SQLAlchemy 2.0.
-- Alembic.
-- JWT.
-- Argon2.
-
-### Base de données
-
-- PostgreSQL.
-- JSONB uniquement pour certaines données techniques variables.
-
-### Traitement asynchrone
-
-- Redis.
-- Celery.
-- Celery Beat.
-
-### Monitoring
-
-- Docker Engine API.
-- Docker SDK for Python.
-- Prometheus.
-- Exporters adaptés.
-- Vérifications HTTP.
-- Health checks Docker.
-
-### Infrastructure
-
-- Docker Compose.
-- Dockerfiles séparés.
-- Volumes persistants.
-- Fichiers `.env`.
-- Git et GitHub.
-
-### Qualité et tests
-
-- Pytest.
-- HTTPX.
-- Tests unitaires.
-- Tests d'intégration.
-- Tests API.
-- GitHub Actions.
+| Couche | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, interface responsive, REST (WebSocket en P1) |
+| Backend | Python 3.12+, FastAPI, Pydantic, Pydantic Settings, SQLAlchemy 2.0, Alembic, JWT, Argon2 |
+| Base de données | PostgreSQL (JSONB réservé aux données techniques variables) |
+| Asynchrone | Redis (broker), Celery, Celery Beat |
+| Collecte | Docker Engine API (Docker SDK for Python), health checks HTTP, sondes PostgreSQL/Redis |
+| Apprentissage | scikit-learn, NumPy, pandas, joblib |
+| Infrastructure | Docker Compose, Dockerfiles séparés, volumes persistants, fichiers `.env` |
+| Qualité | Pytest, HTTPX, tests unitaires, d'intégration et d'API, GitHub Actions |
 
 ## 3.2 Architecture générale
 
-RecoverAI doit suivre une architecture de monolithe modulaire.
+- **Monolithe modulaire** : une seule application FastAPI organisée par domaines. Pas de microservices.
+- **Workers Celery** : même code, même base. Ils exécutent la collecte, la détection, le diagnostic, la remédiation, la vérification et l'entraînement.
+- **PostgreSQL** conserve les données métier **et les échantillons de métriques nécessaires à l'apprentissage**, avec une rétention limitée (section 6.2).
+- **Artefacts de modèles** : fichiers `joblib` stockés dans un volume dédié `models_data`, référencés par la table `model_versions`.
 
-Il ne faut pas créer de microservices.
+```
+ Docker Engine ──► Collecte (15 s) ──► MetricSample / HealthCheckResult / LogSignal
+                                              │
+                                              ▼
+                            Fenêtres de caractéristiques (FeatureVector)
+                                              │
+                 ┌────────────────────────────┼─────────────────────────────┐
+                 ▼                            ▼                             ▼
+          Règles (faits)         z-score robuste / EWMA           Isolation Forest
+                 └──────────────► Détecteur hybride ◄────────────────────────┘
+                                              │ Alert
+                                              ▼
+                                  Incident (regroupement)
+                                              │
+                                              ▼
+                    Classifieur de causes (supervisé, calibré) + preuves
+                                              │
+                                              ▼
+                Recommandations (catalogue × taux de réussite bayésien)
+                                              │
+                         Politique de risque ─┴─► Approbation Admin
+                                              │
+                                              ▼
+                  Remédiation ──► Vérification du rétablissement ──► Audit
+                                              │
+                                              ▼
+                  Retour de l'Admin ──► Réentraînement ──► Champion / Challenger
 
-Le backend est une seule application FastAPI organisée par domaines fonctionnels.
+ Chaos Lab ──► pannes étiquetées (vérité terrain) ──► jeux de données ──► Évaluation
+```
 
-Les workers Celery sont des processus séparés qui utilisent le même code métier et la même base de données.
+## 3.3 Organisation du backend
 
-Redis sert de broker pour les tâches asynchrones.
+L'existant (lots 1.1 à 1.4) est conservé. Les nouveaux modules s'ajoutent sous `app/modules/` :
 
-PostgreSQL conserve les données métier.
+```
+backend/app/
+  core/            config, security, permissions, rate_limit, exceptions, logging   (existant)
+  database/        models/, seeds, session, bootstrap                               (existant)
+  api/v1/router.py                                                                  (existant)
+  modules/
+    auth/                                                                           (existant)
+    users/  environments/  discovery/  monitoring/  chaos/
+    detection/  incidents/  diagnosis/  recommendations/
+    approvals/  remediation/  recovery/  ml/  evaluation/  audit/
+  integrations/docker/
+  workers/celery_app.py, tasks/
+```
 
-Prometheus conserve les séries temporelles de monitoring.
-
-## 3.3 Organisation indicative du backend
-
-backend/
-
-- app/
-  - main.py
-  - core/
-    - config.py
-    - security.py
-    - permissions.py
-    - exceptions.py
-    - logging.py
-  - api/
-    - v1/
-      - router.py
-  - modules/
-    - auth/
-    - users/
-    - environments/
-    - infrastructure/
-    - discovery/
-    - monitoring/
-    - alerts/
-    - incidents/
-    - diagnosis/
-    - recommendations/
-    - approvals/
-    - remediation/
-    - recovery/
-    - knowledge/
-    - notifications/
-    - analytics/
-    - chaos/
-    - audit/
-  - integrations/
-    - docker/
-    - prometheus/
-    - redis/
-  - workers/
-    - celery_app.py
-    - tasks/
-  - database/
-    - models/
-    - repositories/
-    - migrations/
-  - websocket/
-  - utils/
-- tests/
-- alembic/
-- pyproject.toml
-- Dockerfile
-
-Chaque module doit rester simple et ne contenir que les couches nécessaires :
-
-- routers : endpoints HTTP.
-- schemas : validation des entrées et sorties.
-- services : logique métier.
-- repositories : accès aux données.
-- models : modèles SQLAlchemy.
-
-Les intégrations externes doivent être isolées de la logique métier.
-
-Cette structure est indicative : adapter les fichiers existants avant toute modification.
+Couches par module : `router` (HTTP), `schemas` (validation), `service` (logique métier), `repository` (accès aux données si nécessaire). Les intégrations externes (Docker) sont isolées derrière une interface, ce qui permet de les simuler dans les tests.
 
 ---
 
@@ -267,1000 +210,468 @@ Cette structure est indicative : adapter les fichiers existants avant toute modi
 
 ## 4.1 Rôles
 
-RecoverAI possède deux rôles.
+**Admin** : gère les utilisateurs et les environnements, valide les applications découvertes, autorise le monitoring et la remédiation conteneur par conteneur, configure les règles et les politiques, approuve ou refuse les remédiations sensibles, lance les scénarios de chaos, déclenche les entraînements, promeut les modèles, valide ou corrige les diagnostics, consulte l'audit.
 
-### Administrateur (Admin)
+**Operator** : consulte les applications, métriques, alertes, incidents, diagnostics et recommandations ; gère les incidents qui lui sont attribués ; demande une remédiation et suit son exécution ; consulte les performances des modèles.
 
-L'administrateur peut :
+L'Operator ne peut ni approuver une remédiation sensible, ni modifier une politique, ni lancer un scénario de chaos, ni promouvoir un modèle.
 
-- Gérer les utilisateurs.
-- Gérer les environnements.
-- Valider les nouvelles applications découvertes.
-- Autoriser les conteneurs à être surveillés.
-- Autoriser les conteneurs à recevoir des remédiations.
-- Configurer les règles et les seuils.
-- Définir les politiques de remédiation.
-- Approuver ou refuser les remédiations sensibles.
-- Consulter les audits.
-- Gérer les notifications.
-- Consulter les rapports et les statistiques.
+## 4.2 Authentification *(réalisée : lots 1.3 et 1.4)*
 
-### Opérateur (Operator)
+- Connexion par email et mot de passe, hachage Argon2, JWT avec expiration.
+- Contrôle des permissions côté backend, validation des entrées.
+- Limitation des tentatives de connexion (429 après 5 échecs en 5 minutes par IP + email).
+- Secrets uniquement dans les variables d'environnement.
 
-L'opérateur peut :
+## 4.3 Sécurité Docker (exigence critique)
 
-- Consulter les applications et conteneurs autorisés.
-- Consulter les métriques.
-- Consulter les alertes.
-- Gérer les incidents selon les permissions accordées.
-- Consulter les diagnostics.
-- Consulter les recommandations.
-- Demander une remédiation.
-- Suivre son exécution.
-- Consulter l'historique.
-
-L'opérateur ne peut pas approuver les remédiations sensibles ni modifier les politiques de sécurité.
-
-## 4.2 Authentification
-
-- Connexion avec email et mot de passe.
-- Mots de passe hachés avec Argon2.
-- JWT avec expiration.
-- Protection des endpoints.
-- Gestion des permissions côté backend.
-- Validation des données entrantes.
-- Limitation des tentatives de connexion.
-- Secrets dans les variables d'environnement.
-
-## 4.3 Sécurité Docker
-
-La sécurité Docker est une exigence critique.
-
-RecoverAI ne doit jamais accepter une commande shell arbitraire fournie par un utilisateur.
-
-Les remédiations doivent être prédéfinies et autorisées par une liste blanche.
-
-Le système doit distinguer :
-
-1. Conteneurs découverts.
-2. Conteneurs validés pour le monitoring.
-3. Conteneurs autorisés pour les remédiations.
-
-Les opérations sensibles doivent vérifier les autorisations, la cible, les préconditions et les politiques avant toute exécution.
-
-Le périmètre de remédiation doit être limité aux conteneurs explicitement autorisés dans le laboratoire RecoverAI.
-
-Aucune opération ne doit cibler l'hôte Windows ou Linux, les services système ou des conteneurs non autorisés.
+- Aucune commande shell arbitraire n'est jamais acceptée.
+- Les remédiations et les scénarios de chaos proviennent **exclusivement de catalogues prédéfinis**.
+- Trois niveaux d'autorisation distincts : **découvert → surveillé → remédiation autorisée**. Le Chaos Lab exige un quatrième indicateur : **cible de laboratoire** (`is_chaos_target`).
+- Avant toute opération : vérification des droits, de la cible, des préconditions et de la politique.
+- Aucune opération ne cible l'hôte, les services système, les conteneurs de RecoverAI lui-même ou des conteneurs non autorisés.
+- Une approbation ne permet **jamais** de contourner une précondition de sécurité.
 
 ---
 
 # 5. Modules fonctionnels
 
-# 5.1 Authentification et gestion des utilisateurs
+## 5.1 Utilisateurs
 
-Fonctionnalités :
+CRUD des utilisateurs (Admin), attribution des rôles, activation et désactivation, modification du profil. Un Admin ne peut pas se désactiver lui-même ni retirer le dernier Admin.
 
-- Connexion.
-- Déconnexion côté client.
-- Gestion des tokens.
-- Gestion des utilisateurs.
-- Attribution des rôles.
-- Modification du profil.
-- Protection des routes.
-- Gestion des permissions.
+## 5.2 Environnements
 
-# 5.2 Gestion des environnements
+Development, Testing et Production *(créés par les seeds)*. Chaque environnement porte : une description, ses applications, ses seuils de détection, sa politique de remédiation et ses paramètres.
 
-Créer et gérer trois environnements logiques :
+Politique par défaut :
 
-- Development.
-- Testing.
-- Production.
+| Risque de l'action | Development | Testing | Production |
+|---|---|---|---|
+| Faible | automatique | automatique | approbation |
+| Moyen | automatique | approbation | approbation |
+| Élevé | approbation | approbation | approbation Admin obligatoire |
 
-Chaque environnement possède :
+## 5.3 Découverte Docker
 
-- Un nom.
-- Une description.
-- Des applications associées.
-- Des seuils de monitoring.
-- Des politiques de remédiation.
-- Un historique des incidents.
-- Des paramètres spécifiques.
+Collecte, via l'API Docker : identifiant, nom, image, état, statut de santé, ports, labels, date de création, nombre de redémarrages, projet Compose (`com.docker.compose.project`) et service (`com.docker.compose.service`).
 
-Production doit appliquer des politiques plus strictes et exiger une approbation pour les remédiations sensibles.
+Workflow : scan → regroupement par projet Compose → comparaison avec l'existant → nouvelles applications en `PENDING` → validation par l'Admin → activation du monitoring → autorisation séparée de la remédiation.
 
-# 5.3 Découverte automatique Docker
+**La découverte ne donne jamais le droit d'exécuter une action corrective.**
 
-RecoverAI doit communiquer avec Docker Engine via son API.
+## 5.4 Collecte et observabilité
 
-Informations à collecter :
+| Source | Signaux | Fréquence |
+|---|---|---|
+| API Docker (stats) | CPU %, mémoire (octets et % de la limite), réseau, I/O | 15 s (configurable de 5 à 60 s) |
+| API Docker (état) | état, health, compteur de redémarrages, code de sortie, OOMKilled | 15 s |
+| Health checks HTTP | disponibilité, code HTTP, latence | 15 s |
+| Dépendances | connexion PostgreSQL / Redis réussie, temps de connexion | 15 s |
+| Logs Docker | compteurs de motifs : `ERROR`, `Exception`, `connection refused`, `timeout`, `OOM`, `5xx` | fenêtre glissante |
 
-- Identifiant du conteneur.
-- Nom.
-- Image.
-- État.
-- Statut de santé.
-- Ports.
-- Labels.
-- Date de création.
-- Nombre de redémarrages.
-- Ressources consommées.
-- Application Compose associée.
+Les données manquantes et les erreurs de collecte sont enregistrées explicitement (`collection_status`) et ne sont jamais remplacées silencieusement par zéro.
 
-Les labels Docker Compose doivent être utilisés pour regrouper les conteneurs appartenant à une même application.
+## 5.5 Détection des anomalies (C1)
 
-Workflow :
+La détection est **hybride**. Chaque détecteur produit un score, et la décision finale est expliquée.
 
-1. Découvrir les conteneurs.
-2. Récupérer leurs métadonnées.
-3. Identifier les applications.
-4. Comparer avec les données existantes.
-5. Enregistrer les nouvelles découvertes.
-6. Les placer en attente de validation.
-7. Permettre à l'Admin de valider les applications.
-8. Activer le monitoring après validation.
-9. Autoriser séparément les remédiations.
+### 5.5.1 Règles (faits certains)
 
-La découverte ne doit jamais donner automatiquement le droit d'exécuter des actions correctives.
+Conteneur arrêté, code de sortie non nul, `OOMKilled`, health check Docker `unhealthy`, endpoint injoignable, dépendance injoignable, augmentation du compteur de redémarrages. Une règle déclenchée est un **fait observé**, pas une hypothèse.
 
-# 5.4 Monitoring et observabilité
+### 5.5.2 Statistiques : z-score et z-score robuste
 
-RecoverAI utilise une approche hybride.
+Pour chaque métrique `x` et chaque conteneur, sur une fenêtre glissante récente (30 à 60 min) :
 
-### Docker API
+- z-score classique : `z = (x − μ) / σ`
+- **z-score robuste** (retenu par défaut, car peu sensible aux valeurs extrêmes) :
+  `z_r = 0,6745 × (x − médiane) / MAD`, avec `MAD = médiane(|x − médiane|)`
+- Lissage **EWMA** (moyenne mobile exponentielle) pour réduire le bruit.
+- Une anomalie est signalée si `|z_r| > k` pendant `m` échantillons consécutifs (par défaut `k = 3`, `m = 2`). Ces deux valeurs sont **optimisées sur le jeu de validation**, jamais sur le jeu de test.
 
-Collecter :
+La baseline de chaque conteneur passe par trois états : **Collecting** (pas assez de données : aucune décision statistique), **Learning** (estimation en cours : alertes marquées « faible fiabilité ») et **Ready** (au moins N échantillons, N configurable, 240 par défaut soit 1 h).
 
-- État des conteneurs.
-- Redémarrages.
-- Événements Docker.
-- CPU.
-- RAM.
-- Réseau.
-- Logs disponibles.
+### 5.5.3 Apprentissage non supervisé : Isolation Forest
 
-### Prometheus
+- Entrée : le vecteur de caractéristiques multivariées de la fenêtre (section 5.7.1).
+- Entraîné **uniquement sur des périodes normales** de l'application de laboratoire.
+- Il détecte des combinaisons inhabituelles qu'aucun seuil isolé ne voit (par exemple une latence modérée **et** une mémoire en hausse lente).
+- Le seuil de décision est choisi sur le jeu de validation pour maximiser le F1.
 
-Collecter les métriques temporelles.
+### 5.5.4 Fusion
 
-Utiliser des exporters adaptés lorsque cela est possible.
+```
+anomalie = règle_déclenchée
+           OU (z_robuste_anormal ET baseline Ready)
+           OU (score_IsolationForest > seuil)
+```
 
-### Health checks
+Chaque alerte enregistre le détecteur à l'origine de l'alerte, son score et les valeurs observées (preuves).
 
-Effectuer des vérifications HTTP sur les applications configurées.
+## 5.6 Alertes et incidents
 
-Mesurer :
+- **Regroupement** : les alertes d'une même application dans une fenêtre de 2 minutes sont rattachées au même incident ouvert, ce qui évite les doublons.
+- En P1 : regroupement selon les dépendances entre applications (une panne PostgreSQL rattache les alertes de l'API qui en dépend).
+- Le regroupement est présenté comme une **hypothèse**, pas comme une preuve de causalité.
 
-- Disponibilité.
-- Temps de réponse.
-- Codes HTTP.
-- Erreurs de connexion.
+Cycle de vie : `Detected → Investigating → Awaiting Approval → Remediating → Verifying Recovery → Resolved → Closed`, avec `Reopened` possible. Chaque transition est horodatée (timeline), attribuable à un utilisateur et commentable.
 
-### Dépendances
+## 5.7 Diagnostic des causes par apprentissage supervisé (C2)
 
-Surveiller la connectivité avec les services PostgreSQL et Redis lorsque ces services sont présents et configurés.
+### 5.7.1 Caractéristiques (features)
 
-### Fréquence
+Calculées sur une fenêtre de 2 minutes avant et autour de l'alerte, par conteneur :
 
-La fréquence par défaut est de 15 secondes.
+| Famille | Exemples |
+|---|---|
+| Ressources | CPU moyenne / max / pente, mémoire moyenne / pente / % de la limite |
+| Stabilité | delta de redémarrages, code de sortie, OOMKilled, état |
+| Service | taux d'erreurs HTTP 5xx, latence p95, taux d'échec du health check |
+| Dépendances | échec de connexion PostgreSQL, échec de connexion Redis |
+| Logs | compteurs de motifs (`connection refused`, `timeout`, `OOM`, `Exception`) |
+| Statistiques | z-score robuste de chaque métrique principale |
 
-Elle doit être configurable avec des limites minimales et maximales afin de ne pas surcharger la machine.
+### 5.7.2 Classes de causes (taxonomie)
 
-Le système doit gérer les données manquantes et les erreurs de collecte.
+| Classe | Description | Scénario de chaos correspondant |
+|---|---|---|
+| `NORMAL` | aucun incident | périodes de charge normale |
+| `CONTAINER_CRASH` | arrêt brutal du processus | `kill` du conteneur de lab |
+| `RESTART_LOOP` | redémarrages répétés | crash au démarrage via variable de lab |
+| `MEMORY_EXHAUSTION` | fuite mémoire / OOM | endpoint de lab qui alloue de la mémoire |
+| `CPU_SATURATION` | saturation CPU | endpoint de lab qui consomme du CPU |
+| `DEPENDENCY_DB_DOWN` | PostgreSQL indisponible | arrêt du conteneur PostgreSQL de lab |
+| `DEPENDENCY_CACHE_DOWN` | Redis indisponible | arrêt du conteneur Redis de lab |
+| `APP_ERROR_5XX` | erreurs applicatives | endpoint de lab renvoyant des 500 |
+| `LATENCY_DEGRADATION` | lenteur | délai artificiel injecté dans l'API de lab |
 
-# 5.5 Détection intelligente des incidents
+### 5.7.3 Modèles
 
-Deux approches complémentaires :
+- **Baseline** : arbre de décision à règles métier écrites à la main (sert de point de comparaison).
+- **Modèle principal** : **Random Forest** (scikit-learn), avec des classes pondérées pour compenser le déséquilibre.
+- **Alternative évaluée** : Gradient Boosting (`HistGradientBoostingClassifier`).
+- **Calibration** de la confiance par `CalibratedClassifierCV` (méthode isotonique ou sigmoïde), mesurée par le **score de Brier** et une courbe de fiabilité. Après calibration, on peut dire « confiance 0,8 » de façon défendable.
 
-### Détection par règles
+### 5.7.4 Ce qu'affiche chaque diagnostic
 
-Exemples :
+- Cause probable et **confiance calibrée**.
+- Causes alternatives classées (top 3, avec leur confiance).
+- **Preuves** : règles déclenchées, métriques avec leur z-score, extraits de logs correspondants.
+- **Caractéristiques les plus influentes** (importance par permutation globale, et écart à la normale des features pour cet incident).
+- Version du modèle utilisée et horodatage.
+- Si la confiance est sous un seuil (0,5 par défaut) : la mention **« Cause incertaine — investigation manuelle recommandée »**.
 
-- CPU supérieur au seuil autorisé.
-- RAM supérieure au seuil autorisé.
-- Conteneur arrêté.
-- Nombre de redémarrages anormal.
-- HTTP 5xx.
-- Endpoint inaccessible.
-- Latence excessive.
-- Échec de connexion à une dépendance.
+## 5.8 Recommandations
 
-Les seuils doivent être configurables.
+Chaque action du catalogue déclare les causes avec lesquelles elle est compatible. Le classement combine :
 
-### Détection statistique
+1. la compatibilité avec la cause probable, pondérée par la confiance du diagnostic ;
+2. le **taux de réussite historique**, estimé par une loi Beta (lissage bayésien : `(succès + 1) / (essais + 2)`), ce qui évite de surestimer une action testée deux fois ;
+3. le niveau de risque et l'impact sur les dépendances ;
+4. le temps moyen de rétablissement observé.
 
-Analyser les tendances pour identifier les comportements inhabituels.
+Chaque recommandation explique pourquoi elle est proposée. **Aucune action ne peut provenir d'ailleurs que du catalogue.**
 
-Utiliser :
+Règle métier importante : si la cause est `DEPENDENCY_*_DOWN`, redémarrer l'API **n'est pas** recommandé en premier ; l'action proposée vise la dépendance, si elle est autorisée.
 
-- Moyenne.
-- Écart-type.
-- Fenêtre glissante.
-- Comparaison avec une baseline historique.
+## 5.9 Approbations
 
-La baseline possède trois états :
+Workflow : proposition → vérification des préconditions → niveau de risque → application de la politique de l'environnement → exécution automatique ou demande d'approbation → décision de l'Admin → **nouvelle vérification des préconditions** → exécution → audit.
 
-- Collecting.
-- Learning.
-- Ready.
+## 5.10 Remédiation
 
-Utiliser une fenêtre récente de 30 à 60 minutes et une référence historique de plusieurs jours lorsque les données disponibles le permettent.
+Catalogue initial : redémarrer un conteneur autorisé, démarrer un conteneur arrêté autorisé, arrêter un conteneur autorisé, relancer un health check, vérifier la connectivité d'une dépendance, et une séquence simple d'actions prédéfinies.
 
-Ne pas déclencher de fausses conclusions lorsque l'historique est insuffisant.
+Chaque action a : un identifiant, une description, un niveau de risque, ses préconditions, des paramètres validés, un timeout, un nombre maximal de tentatives, et ses causes compatibles. Chaque exécution enregistre : son résultat, ses logs, son horodatage et son origine (utilisateur ou politique).
 
-# 5.6 Corrélation des alertes
+Les séquences s'exécutent étape par étape. Au premier échec, la séquence s'interrompt et l'étape fautive est enregistrée.
 
-Plusieurs alertes peuvent être provoquées par une seule défaillance.
+## 5.11 Vérification du rétablissement
 
-RecoverAI doit :
+Une action exécutée ne signifie pas que le service est rétabli. Critères vérifiés pendant une fenêtre d'observation (60 s par défaut) : état du conteneur, health check Docker, disponibilité HTTP, dépendances joignables, métriques revenues dans la normale (z-score robuste), absence de nouvelles erreurs critiques dans les logs.
 
-- Identifier les alertes proches dans le temps.
-- Utiliser les dépendances entre applications.
-- Regrouper les alertes liées.
-- Créer un incident principal.
-- Identifier les applications potentiellement impactées.
-- Conserver chaque alerte et sa preuve.
-- Éviter la création de doublons.
+Statuts : `ACTION_REQUESTED`, `ACTION_APPROVED`, `ACTION_EXECUTED`, `TECHNICAL_SUCCESS`, `SERVICE_RECOVERED`, `RECOVERY_FAILED`.
 
-La corrélation est une hypothèse de regroupement et ne constitue pas une preuve de causalité.
+## 5.12 Module ML et boucle d'apprentissage (C4)
 
-# 5.7 Diagnostic et analyse des causes probables
+### 5.12.1 Versions de modèle
 
-Le moteur de diagnostic combine :
+Chaque modèle entraîné est enregistré avec : son type, ses hyperparamètres, le jeu de données utilisé (et son empreinte), ses métriques sur validation et sur test, la date et l'auteur, le chemin de l'artefact et son statut (`CANDIDATE`, `CHAMPION`, `RETIRED`).
 
-- Règles métier.
-- Métriques.
-- Logs.
-- État des conteneurs.
-- Dépendances.
-- Historique des incidents.
+### 5.12.2 Boucle d'apprentissage contrôlée *(P1)*
 
-Exemple :
+1. L'Admin **confirme ou corrige** la cause d'un incident résolu. Cette information devient une nouvelle étiquette.
+2. Un réentraînement est déclenché (manuellement, ou planifié par Celery Beat).
+3. Le nouveau modèle (challenger) est évalué sur le **même jeu de test figé** que le champion.
+4. Il n'est **promu** que si son macro-F1 dépasse celui du champion sans dégrader le rappel de la détection. Sinon, il est conservé comme `CANDIDATE`, avec ses métriques.
+5. Toute promotion est auditée et réversible (retour au champion précédent).
 
-Un conteneur API est inaccessible.
+C'est un apprentissage **réel, mesuré et contrôlé**, pas un apprentissage autonome invérifiable.
 
-Les métriques montrent :
+## 5.13 Chaos Lab et application de laboratoire (C3)
 
-- RAM élevée.
-- Plusieurs redémarrages.
-- Erreurs HTTP 500.
-- Logs indiquant un problème de connexion à PostgreSQL.
+### 5.13.1 Application de laboratoire
 
-Le moteur peut proposer une cause probable liée à la base de données ou à une consommation excessive de ressources.
+Un projet Compose séparé, `recoverai-lab`, livré avec RecoverAI :
 
-Chaque diagnostic doit afficher :
+- `lab-api` : petite API FastAPI avec des endpoints métier, et des **endpoints de panne activables uniquement avec un jeton de lab** (allocation mémoire, boucle CPU, délai, erreurs 500, crash au démarrage) ;
+- `lab-db` (PostgreSQL) et `lab-cache` (Redis), dont `lab-api` dépend ;
+- `lab-load` : générateur de trafic **réaliste et variable** (pics, creux, bruit aléatoire), pour que les périodes « normales » ne soient pas artificiellement plates.
 
-- Cause probable.
-- Niveau de confiance indicatif.
-- Preuves observées.
-- Métriques associées.
-- Logs pertinents.
-- Causes alternatives.
-- Horodatage.
+### 5.13.2 Scénarios
 
-Les scores ne doivent pas être présentés comme des probabilités scientifiques sans calibration.
+Chaque scénario précise : sa cible (obligatoirement `is_chaos_target`), sa classe de cause (l'étiquette), sa durée, son intensité (tirée aléatoirement dans des bornes), ses préconditions et sa procédure d'arrêt garantie.
 
-Aucun appel à une API IA externe n'est obligatoire.
+Chaque exécution (`ChaosRun`) enregistre `fault_start`, `fault_end`, la classe et les paramètres. **C'est la vérité terrain.**
 
-# 5.8 Moteur de recommandations
+### 5.13.3 Mesures par exécution
 
-Le système doit proposer des actions prédéfinies compatibles avec le diagnostic.
+Temps de détection (MTTD), temps de diagnostic, cause prédite comparée à la cause réelle, action choisie, temps de rétablissement (MTTR), et succès ou échec de la remédiation.
 
-Le classement doit tenir compte de :
+**Règle absolue** : un scénario ne peut cibler qu'un conteneur marqué `is_chaos_target`, appartenant au projet `recoverai-lab`.
 
-- Compatibilité avec la cause probable.
-- Niveau de risque.
-- Impact sur les dépendances.
-- Préconditions.
-- Historique de réussite.
-- Temps estimé de récupération.
+## 5.14 Audit
 
-Chaque recommandation doit expliquer pourquoi elle est proposée.
+Toute action sensible est tracée : connexion, validation, changement de politique, approbation ou refus, remédiation, scénario de chaos, entraînement, promotion de modèle, correction de diagnostic. Le journal d'audit n'est consultable que par l'Admin et n'est jamais modifiable.
 
-Les actions doivent provenir exclusivement d'un catalogue autorisé.
+## 5.15 Dashboard et page « Performance des modèles »
 
-# 5.9 Gestion des approbations
-
-Les politiques de remédiation doivent être hybrides.
-
-### Faible risque
-
-Exécution automatique uniquement si la politique de l'environnement l'autorise.
-
-### Risque moyen
-
-Approbation selon la politique configurée.
-
-### Risque élevé ou critique
-
-Approbation obligatoire par un Admin.
-
-Workflow :
-
-1. Le moteur propose une action.
-2. Le système vérifie les préconditions.
-3. Il détermine le niveau de risque.
-4. Il applique la politique.
-5. Il exécute automatiquement ou crée une demande d'approbation.
-6. L'Admin accepte ou refuse.
-7. Les préconditions sont vérifiées une nouvelle fois.
-8. L'action peut être exécutée si toutes les conditions sont satisfaites.
-9. Le résultat est enregistré dans l'audit.
-
-L'approbation ne doit jamais permettre de contourner une précondition de sécurité.
-
-# 5.10 Moteur de remédiation
-
-Le moteur doit exécuter des actions autorisées.
-
-Exemples de catalogue initial :
-
-- Redémarrer un conteneur autorisé.
-- Arrêter un conteneur autorisé.
-- Relancer une vérification de santé.
-- Vérifier la connectivité d'une dépendance.
-- Exécuter une séquence simple d'actions prédéfinies.
-
-Chaque action doit disposer de :
-
-- Identifiant.
-- Description.
-- Niveau de risque.
-- Préconditions.
-- Paramètres validés.
-- Timeout.
-- Nombre maximal de tentatives.
-- Résultat.
-- Logs.
-- Horodatage.
-- Utilisateur ou politique à l'origine de l'action.
-
-Les séquences doivent s'exécuter étape par étape.
-
-En cas d'échec, le moteur doit interrompre la séquence et enregistrer l'étape responsable.
-
-Pas de moteur d'orchestration parallèle complexe dans la première version.
-
-# 5.11 Vérification du rétablissement
-
-Une action exécutée ne signifie pas nécessairement que l'application est rétablie.
-
-RecoverAI doit vérifier plusieurs critères :
-
-- État du conteneur.
-- Health check Docker.
-- Disponibilité HTTP.
-- Connectivité des dépendances.
-- Évolution des métriques.
-- Présence de nouvelles erreurs critiques.
-
-Statuts à distinguer :
-
-- ACTION_REQUESTED.
-- ACTION_APPROVED.
-- ACTION_EXECUTED.
-- TECHNICAL_SUCCESS.
-- SERVICE_RECOVERED.
-- RECOVERY_FAILED.
-
-L'interface doit afficher clairement le résultat de chaque étape.
-
-# 5.12 Gestion du cycle de vie des incidents
-
-Un incident doit posséder :
-
-- Identifiant.
-- Titre.
-- Description.
-- Gravité.
-- Priorité.
-- Application concernée.
-- Environnement.
-- Alertes associées.
-- Diagnostic.
-- Causes probables.
-- Responsable.
-- Commentaires.
-- Timeline.
-- Remédiations associées.
-- Statut.
-- Dates de création et de résolution.
-
-États possibles :
-
-- Detected.
-- Qualified.
-- Investigating.
-- Awaiting Approval.
-- Remediating.
-- Verifying Recovery.
-- Resolved.
-- Closed.
-- Reopened.
-
-Fonctionnalités :
-
-- Attribution à un utilisateur.
-- Ajout de commentaires.
-- Consultation des preuves.
-- Historique des changements.
-- Résolution.
-- Fermeture.
-- Réouverture.
-- Escalade des incidents critiques.
-
-# 5.13 Base de connaissances
-
-Enregistrer les incidents résolus et leurs informations.
-
-Données :
-
-- Symptômes.
-- Diagnostic.
-- Cause confirmée ou suspectée.
-- Actions appliquées.
-- Résultat.
-- Temps de récupération.
-- Efficacité de la remédiation.
-
-Fonctionnalités :
-
-- Recherche d'incidents similaires.
-- Consultation des solutions précédentes.
-- Comparaison des résultats.
-- Influence de l'historique sur le classement des recommandations.
-- Validation ou correction des connaissances par l'Admin.
-
-Il ne faut pas prétendre à un apprentissage automatique autonome si aucun mécanisme réel n'est développé.
-
-# 5.14 Notifications
-
-Notifications internes obligatoires.
-
-Notifications facultatives par email et webhook si le temps le permet.
-
-Événements :
-
-- Nouvel incident.
-- Incident critique.
-- Demande d'approbation.
-- Approbation refusée.
-- Remédiation démarrée.
-- Remédiation échouée.
-- Service rétabli.
-
-Les notifications doivent être exécutées en arrière-plan et leur statut doit être conservé.
-
-# 5.15 Analytics et indicateurs
-
-Le système doit présenter :
-
-- Nombre d'incidents.
-- Incidents par gravité.
-- Incidents par environnement.
-- Incidents par application.
-- MTTD.
-- MTTR.
-- MTBF lorsque les données le permettent.
-- Taux de réussite des remédiations.
-- Taux de faux positifs.
-- Temps moyen de diagnostic.
-- Résultats des scénarios de test.
-
-Les calculs doivent être documentés.
-
-Ne pas inclure les incidents non résolus dans le calcul du MTTR.
-
-Les données utilisées doivent être traçables.
-
-# 5.16 Chaos Engineering Lab
-
-Créer une bibliothèque de scénarios contrôlés.
-
-Exemples :
-
-- Arrêt d'un conteneur de laboratoire.
-- Redémarrages répétés.
-- Indisponibilité HTTP.
-- Surcharge de ressources dans des limites prédéfinies.
-
-Chaque scénario doit préciser :
-
-- Cible.
-- Durée.
-- Intensité si applicable.
-- Préconditions.
-- Procédure d'arrêt.
-- Résultats observés.
-
-Le système doit mesurer :
-
-- Temps de détection.
-- Temps de diagnostic.
-- Temps de récupération.
-- Réussite ou échec de la remédiation.
-
-Règle absolue : les scénarios de chaos doivent uniquement cibler des conteneurs de laboratoire explicitement autorisés.
-
-# 5.17 Backup Manager
-
-Fonctionnalité secondaire.
-
-Prévoir :
-
-- Sauvegarde manuelle ou planifiée.
-- Historique.
-- Rétention configurable.
-- Vérification d'intégrité.
-- Restauration contrôlée.
-
-Pour PostgreSQL, utiliser `pg_dump` et tester les restaurations dans une base isolée.
-
-Ne jamais écraser une base existante sans confirmation explicite et vérifications préalables.
+- **Dashboard opérationnel** : applications et état, incidents ouverts, timeline, remédiations en cours.
+- **Page Performance** : version du champion, précision / rappel / F1 de la détection, macro-F1 et **matrice de confusion** du diagnostic, courbe de fiabilité, MTTD / MTTR moyens, comparaison avec les baselines, historique des versions.
 
 ---
 
-# 6. Modèle de données initial
+# 6. Modèle de données
 
-Le modèle exact doit être conçu et validé avant la création des migrations.
+## 6.1 Entités
 
-Entités principales proposées :
+**Existantes (lots 1.2 à 1.4) :** `Role`, `User`, `Environment`, `Application`, `Container`.
 
-1. User
-2. Role
-3. Environment
-4. Application
-5. Container
-6. MonitoringTarget
-7. MetricSnapshot
-8. AlertRule
-9. Alert
-10. Incident
-11. IncidentComment
-12. IncidentEvent
-13. Diagnosis
-14. DiagnosisEvidence
-15. RemediationAction
-16. RemediationPolicy
-17. RemediationExecution
-18. RemediationStep
-19. Approval
-20. RecoveryVerification
-21. KnowledgeEntry
-22. Notification
-23. AuditLog
-24. ChaosScenario
-25. ChaosExecution
-26. BackupRecord
+**À ajouter :**
 
-Relations principales :
+| Domaine | Entités |
+|---|---|
+| Collecte | `MetricSample`, `HealthCheckResult`, `LogSignal` |
+| Détection | `DetectionRule`, `Baseline`, `Alert` |
+| Incidents | `Incident`, `IncidentEvent`, `IncidentComment` |
+| Diagnostic | `Diagnosis`, `DiagnosisEvidence`, `DiagnosisFeedback` |
+| Remédiation | `RemediationAction`, `RemediationPolicy`, `RemediationExecution`, `RemediationStep`, `Approval`, `RecoveryVerification` |
+| Chaos | `ChaosScenario`, `ChaosRun` |
+| ML / évaluation | `FeatureVector`, `Dataset`, `ModelVersion`, `Prediction`, `EvaluationReport` |
+| Transverse | `AuditLog` |
 
-- Un environnement contient plusieurs applications.
-- Une application possède plusieurs conteneurs.
-- Un conteneur peut être associé à plusieurs mesures.
-- Une règle peut générer plusieurs alertes.
-- Plusieurs alertes peuvent être liées à un incident.
-- Un incident peut avoir plusieurs diagnostics.
-- Un incident peut recevoir plusieurs recommandations.
-- Une exécution peut contenir plusieurs étapes.
-- Une exécution peut nécessiter une approbation.
-- Une exécution possède des résultats de vérification.
-- Un incident résolu peut enrichir la base de connaissances.
+Ajout sur `Container` : `is_chaos_target` (booléen, `False` par défaut).
 
-Attention :
+## 6.2 Stockage des métriques
 
-Les métriques à haute fréquence ne doivent pas toutes être enregistrées dans PostgreSQL si cela crée une charge excessive.
+Les métriques sont stockées dans PostgreSQL (`MetricSample`), avec une **rétention de 7 jours** (purge planifiée), et des index sur `(container_id, collected_at)`.
 
-Prometheus doit être privilégié pour les séries temporelles. PostgreSQL doit conserver les données métier, les incidents, les décisions et les historiques utiles.
+Ordre de grandeur : 10 conteneurs × 5 760 échantillons par jour × 7 jours ≈ 400 000 lignes. C'est largement supportable, et ça évite d'ajouter Prometheus au P0.
+
+Les `FeatureVector` liés à un `ChaosRun` ou à un `Dataset` ne sont **jamais purgés** : ils constituent le corpus d'apprentissage.
 
 ---
 
-# 7. API REST et WebSocket
+# 7. Protocole expérimental et évaluation (cœur scientifique)
 
-Toutes les routes REST métier doivent être regroupées sous `/api/v1`.
+## 7.1 Hypothèses
 
-Groupes d'endpoints attendus :
+| # | Hypothèse | Critère de validation |
+|---|---|---|
+| H1 | La détection hybride fait mieux que les seuils statiques | F1 hybride − F1 seuils ≥ 0,10, avec un taux de fausses alertes ≤ 1 par heure de fonctionnement normal |
+| H2 | Le classifieur supervisé identifie correctement la cause | macro-F1 ≥ 0,80 sur le jeu de test ; aucune classe avec un rappel < 0,60 |
+| H3 | La confiance affichée est fiable | score de Brier du modèle calibré inférieur à celui du modèle non calibré |
+| H4 | RecoverAI réduit le temps de rétablissement | MTTR médian réduit d'au moins 40 % par rapport à la baseline B0 sur les pannes `DEPENDENCY_*` et `MEMORY_EXHAUSTION` |
+| H5 | La boucle d'apprentissage améliore le modèle | macro-F1 du champion après réentraînement ≥ macro-F1 initial (P1) |
 
-### Authentification
+Ces valeurs sont des **objectifs**. Les résultats obtenus, y compris un échec, sont rapportés tels quels et analysés.
 
-- POST `/api/v1/auth/login`
-- POST `/api/v1/auth/logout`
-- GET `/api/v1/auth/me`
+## 7.2 Baselines de comparaison
 
-### Utilisateurs
+| Code | Détection | Diagnostic | Remédiation |
+|---|---|---|---|
+| B0 | aucune (Docker `restart: always`) | aucun | redémarrage aveugle |
+| B1 | seuils statiques (CPU > 90 %, RAM > 90 %, HTTP ≠ 200) | règles écrites à la main | catalogue |
+| B2 | z-score robuste seul | règles écrites à la main | catalogue |
+| B3 | Isolation Forest seul | Random Forest | catalogue |
+| **RecoverAI** | **hybride** | **Random Forest calibré** | **catalogue + taux de réussite bayésien** |
 
-- GET `/api/v1/users`
-- POST `/api/v1/users`
-- GET `/api/v1/users/{id}`
-- PATCH `/api/v1/users/{id}`
-- DELETE `/api/v1/users/{id}`
+Une **ablation** est réalisée en retirant tour à tour chaque détecteur du modèle hybride, pour mesurer sa contribution.
 
-### Environnements
+## 7.3 Construction du jeu de données
 
-- GET `/api/v1/environments`
-- POST `/api/v1/environments`
-- GET `/api/v1/environments/{id}`
-- PATCH `/api/v1/environments/{id}`
+- **Au moins 30 exécutions par classe de panne** (8 classes, soit au moins 240 pannes), avec intensité, durée et heure de déclenchement tirées aléatoirement.
+- **Au moins 24 heures cumulées de fonctionnement normal**, avec le générateur de charge variable.
+- Graine aléatoire fixée et enregistrée pour chaque campagne.
+- Le jeu de données est exporté (CSV ou Parquet), accompagné de son empreinte SHA-256 et de la version du code utilisée.
 
-### Infrastructure et découverte
+## 7.4 Découpage sans fuite de données
 
-- GET `/api/v1/infrastructure/applications`
-- GET `/api/v1/infrastructure/containers`
-- POST `/api/v1/discovery/scan`
-- GET `/api/v1/discovery/pending`
-- POST `/api/v1/discovery/{id}/validate`
+- Le découpage se fait **par exécution de chaos** (`ChaosRun`), jamais par échantillon : les fenêtres d'une même panne ne peuvent pas se retrouver à la fois en entraînement et en test.
+- Répartition : **60 % entraînement / 20 % validation / 20 % test**, stratifiée par classe.
+- Validation croisée sur l'entraînement avec `StratifiedGroupKFold` (5 plis, groupes = exécutions).
+- Le **jeu de test est figé** une fois pour toutes. Il ne sert qu'aux mesures finales et aux comparaisons champion / challenger.
+- **Test de généralisation** : une campagne supplémentaire avec des intensités hors des bornes d'entraînement.
 
-### Monitoring
+## 7.5 Métriques
 
-- GET `/api/v1/monitoring/overview`
-- GET `/api/v1/monitoring/metrics`
-- GET `/api/v1/monitoring/containers/{id}`
-- GET `/api/v1/monitoring/health`
+### Détection (évaluation par événement)
 
-### Alertes et incidents
+- **Vrai positif** : une alerte émise entre `fault_start` et `fault_end + 60 s`.
+- **Faux positif** : une alerte émise hors de toute fenêtre de panne.
+- **Faux négatif** : une panne sans aucune alerte.
+- Précision = VP / (VP + FP) ; Rappel = VP / (VP + FN) ; **F1** = 2 × P × R / (P + R).
+- Fausses alertes par heure de fonctionnement normal.
+- **PR-AUC** pour les détecteurs à score (z-score, Isolation Forest).
+- **MTTD** : délai moyen et médian entre `fault_start` et la première alerte.
 
-- GET `/api/v1/alerts`
-- GET `/api/v1/incidents`
-- POST `/api/v1/incidents`
-- GET `/api/v1/incidents/{id}`
-- PATCH `/api/v1/incidents/{id}`
-- POST `/api/v1/incidents/{id}/comments`
-- POST `/api/v1/incidents/{id}/resolve`
-- POST `/api/v1/incidents/{id}/reopen`
+### Diagnostic (classification)
 
-### Diagnostic et recommandations
+- Précision, rappel et F1 **par classe**, **macro-F1** (métrique principale) et F1 pondéré.
+- **Matrice de confusion** normalisée.
+- Exactitude top-1 et top-3.
+- **Score de Brier** et courbe de fiabilité (calibration).
 
-- POST `/api/v1/incidents/{id}/diagnose`
-- GET `/api/v1/incidents/{id}/diagnosis`
-- GET `/api/v1/incidents/{id}/recommendations`
+### Remédiation et rétablissement
 
-### Approbations et remédiations
+- Taux de `SERVICE_RECOVERED` par classe de panne.
+- **MTTR** = `fault_start` → `SERVICE_RECOVERED`. Les incidents non rétablis sont **exclus** du MTTR et comptés à part.
+- Exactitude top-1 de la recommandation par rapport à l'action de référence du scénario.
 
-- GET `/api/v1/approvals`
-- POST `/api/v1/approvals/{id}/approve`
-- POST `/api/v1/approvals/{id}/reject`
-- POST `/api/v1/remediations`
-- GET `/api/v1/remediations/{id}`
-- GET `/api/v1/remediations/{id}/verification`
+## 7.6 Restitution
 
-### Analytics
-
-- GET `/api/v1/analytics/overview`
-- GET `/api/v1/analytics/incidents`
-- GET `/api/v1/analytics/remediations`
-
-### Audit
-
-- GET `/api/v1/audit-logs`
-
-Cette liste constitue une base de conception, pas une obligation de créer tous les endpoints immédiatement. Les endpoints doivent correspondre aux fonctionnalités réellement implémentées.
-
-## WebSocket
-
-Endpoint indicatif :
-
-`/ws/events`
-
-Événements :
-
-- incident.created
-- incident.updated
-- diagnosis.completed
-- approval.requested
-- remediation.started
-- remediation.completed
-- remediation.failed
-- service.recovered
-
-Le WebSocket doit être authentifié et respecter les permissions.
-
-Prévoir la reconnexion et la resynchronisation des données après une déconnexion.
+Un **rapport d'évaluation** est généré automatiquement (`EvaluationReport`) et affiché dans la page Performance. Il contient : les tableaux comparatifs des baselines, les matrices de confusion, les courbes PR et de fiabilité, les intervalles de confiance à 95 % (bootstrap sur les exécutions), et l'analyse des erreurs (quelles classes sont confondues, et pourquoi).
 
 ---
 
-# 8. Traitement asynchrone
+# 8. API REST
 
-Celery doit prendre en charge les opérations longues ou périodiques.
+Toutes les routes métier sont sous `/api/v1`. Les endpoints ne sont créés qu'avec la fonctionnalité correspondante.
 
-Tâches possibles :
+| Domaine | Endpoints principaux |
+|---|---|
+| Auth *(fait)* | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| Utilisateurs | `GET/POST /users`, `GET/PATCH/DELETE /users/{id}` |
+| Environnements | `GET /environments`, `GET/PATCH /environments/{id}` |
+| Découverte | `POST /discovery/scan`, `GET /discovery/pending`, `POST /discovery/{id}/validate`, `POST /discovery/{id}/reject` |
+| Infrastructure | `GET /infrastructure/applications`, `GET /infrastructure/containers`, `PATCH /infrastructure/containers/{id}` (drapeaux d'autorisation) |
+| Monitoring | `GET /monitoring/overview`, `GET /monitoring/containers/{id}/metrics` |
+| Alertes / incidents | `GET /alerts`, `GET /incidents`, `GET/PATCH /incidents/{id}`, `POST /incidents/{id}/comments`, `POST /incidents/{id}/resolve`, `POST /incidents/{id}/reopen` |
+| Diagnostic | `POST /incidents/{id}/diagnose`, `GET /incidents/{id}/diagnosis`, `POST /incidents/{id}/diagnosis/feedback` |
+| Recommandations | `GET /incidents/{id}/recommendations` |
+| Approbations / remédiation | `GET /approvals`, `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject`, `POST /remediations`, `GET /remediations/{id}`, `GET /remediations/{id}/verification` |
+| Chaos | `GET /chaos/scenarios`, `POST /chaos/runs`, `GET /chaos/runs`, `POST /chaos/campaigns` |
+| ML | `GET /ml/models`, `POST /ml/train`, `GET /ml/models/{id}`, `POST /ml/models/{id}/promote` |
+| Évaluation | `GET /evaluation/reports`, `GET /evaluation/reports/{id}`, `POST /evaluation/run` |
+| Audit | `GET /audit-logs` |
 
-- Découverte Docker.
-- Collecte de métriques.
-- Détection des anomalies.
-- Corrélation des alertes.
-- Diagnostic.
-- Exécution des remédiations.
-- Vérification du rétablissement.
-- Envoi des notifications.
-- Sauvegardes planifiées.
-
-Celery Beat planifie les tâches périodiques.
-
-Redis sert de broker.
-
-Chaque tâche sensible doit disposer de :
-
-- Timeout.
-- Nombre limité de retries.
-- Gestion des erreurs.
-- Identifiant de suivi.
-- Idempotence lorsque nécessaire.
-
-Ne pas effectuer de traitement lourd directement dans les endpoints HTTP.
+La pagination est obligatoire sur les listes.
 
 ---
 
-# 9. Exigences non fonctionnelles
+# 9. Traitement asynchrone
 
-## Performance
+Tâches Celery : découverte, collecte (Beat, toutes les 15 s), calcul des features et détection, diagnostic, remédiation, vérification, campagnes de chaos, entraînement et évaluation, purge de rétention.
 
-- Interface fluide sur une machine locale.
-- Collecte configurable.
-- Pagination pour les grandes listes.
-- Requêtes SQL optimisées.
-- Tâches lourdes asynchrones.
-
-## Fiabilité
-
-- Gestion des erreurs.
-- Timeouts.
-- Retries limités.
-- Historique des opérations.
-- Migrations contrôlées.
-- Données persistantes.
-
-## Sécurité
-
-- Authentification obligatoire.
-- RBAC.
-- Validation des entrées.
-- Protection des opérations Docker.
-- Audit des actions sensibles.
-- Aucun secret dans Git.
-
-## Maintenabilité
-
-- Code modulaire.
-- Nommage cohérent.
-- Fonctions courtes et lisibles.
-- Documentation technique.
-- Tests automatisés.
-- Pas de duplication inutile.
-
-## Démonstration
-
-L'application doit pouvoir être lancée localement avec Docker Compose et présenter un scénario complet de panne, détection, diagnostic, décision, remédiation et vérification.
+Chaque tâche sensible a : un timeout, un nombre limité de retries, une gestion des erreurs, un identifiant de suivi et, si nécessaire, de l'idempotence. **Aucun traitement lourd (entraînement, campagne de chaos) n'est fait dans un endpoint HTTP.**
 
 ---
 
-# 10. Scénario principal de démonstration
+# 10. Exigences non fonctionnelles
 
-Le scénario suivant est essentiel pour la soutenance.
-
-1. L'Admin se connecte à RecoverAI.
-2. Il consulte les applications Docker découvertes.
-3. Il valide une application de laboratoire.
-4. RecoverAI commence à collecter les métriques.
-5. Un conteneur autorisé rencontre une panne simulée.
-6. RecoverAI détecte l'anomalie.
-7. Le moteur crée une alerte.
-8. Le moteur corrèle les alertes liées.
-9. Un incident est créé.
-10. Le moteur analyse les métriques, les logs et les dépendances.
-11. Il présente une cause probable et ses preuves.
-12. Il propose plusieurs actions correctives autorisées.
-13. L'action adaptée est sélectionnée.
-14. Selon le risque, elle est exécutée automatiquement ou soumise à approbation.
-15. L'Admin approuve si nécessaire.
-16. RecoverAI revérifie les préconditions.
-17. Le moteur exécute la remédiation.
-18. RecoverAI vérifie le rétablissement du conteneur et du service.
-19. L'incident passe à Resolved si les critères sont satisfaits.
-20. Le résultat est enregistré dans l'historique et l'audit.
-
-Ce scénario doit fonctionner sans dépendance à un service cloud ou à une API IA externe.
+- **Performance** : la collecte de 10 conteneurs toutes les 15 s consomme moins de 10 % d'un cœur CPU ; un diagnostic prend moins de 2 s ; l'interface reste fluide.
+- **Fiabilité** : timeouts, retries limités, données persistantes, migrations contrôlées.
+- **Sécurité** : authentification obligatoire, RBAC, validation des entrées, protection des opérations Docker, audit, aucun secret dans Git.
+- **Reproductibilité** : graines fixées ; jeux de données, versions de modèle et code tous versionnés ; `make evaluate` (ou un script équivalent) régénère le rapport d'évaluation.
+- **Maintenabilité** : code modulaire, tests automatisés, documentation, pas de duplication.
+- **Qualité** : couverture de tests ≥ 70 % sur les modules `detection`, `diagnosis`, `remediation` et `ml` ; CI GitHub Actions sur chaque Pull Request.
 
 ---
 
-# 11. Planning de réalisation
+# 11. Scénario de démonstration (soutenance)
 
-## Semaine 1 — Fondations
+1. L'Admin se connecte. Le dashboard affiche `recoverai-lab`, découverte et en attente de validation.
+2. Il valide l'application, active le monitoring, autorise la remédiation et marque les conteneurs comme cibles de laboratoire.
+3. La collecte démarre. La baseline passe de **Collecting** à **Ready**.
+4. L'Admin lance le scénario **« PostgreSQL de lab indisponible »**.
+5. Des alertes apparaissent : dépendance injoignable (règle), hausse des 5xx de `lab-api` (z-score), Isolation Forest. Elles sont **regroupées en un seul incident**.
+6. Le diagnostic affiche **`DEPENDENCY_DB_DOWN` — confiance 0,91**, avec les preuves : échecs de connexion, logs `connection refused`, z-score des 5xx. **Alternative** : `APP_ERROR_5XX` à 0,06.
+7. Les recommandations proposent d'abord **« démarrer `lab-db` »**, et non un redémarrage de l'API, avec un taux de réussite historique de 29/30.
+8. L'environnement étant Production, l'action exige une approbation. L'Admin approuve.
+9. Les préconditions sont revérifiées, puis l'action est exécutée.
+10. La vérification confirme `SERVICE_RECOVERED` (health check, 5xx revenus à la normale, dépendance joignable). L'incident passe en `Resolved`.
+11. Comparaison en direct avec **B0** : avec `restart: always` seul, l'API redémarre en boucle sans jamais se rétablir.
+12. **Page Performance** : matrice de confusion, F1 de détection face aux baselines, MTTR, calibration.
+13. *(P1)* L'Admin confirme le diagnostic. Le réentraînement produit un challenger, qui est comparé au champion sur le jeu de test.
 
-- Audit du dépôt existant.
-- Architecture backend.
-- Configuration.
-- PostgreSQL.
-- SQLAlchemy.
-- Alembic.
-- Authentification.
-- Docker Compose.
-- Tests initiaux.
-
-## Semaine 2 — Infrastructure
-
-- Intégration Docker.
-- Découverte.
-- Gestion des applications.
-- Gestion des conteneurs.
-- Validation Admin.
-- Environnements.
-
-## Semaine 3 — Monitoring
-
-- Intégration Prometheus.
-- Collecte des métriques.
-- Health checks.
-- Règles de détection.
-- Anomalies statistiques.
-
-## Semaine 4 — Intelligence opérationnelle
-
-- Alertes.
-- Corrélation.
-- Gestion des incidents.
-- Diagnostic.
-- Preuves.
-- Recommandations.
-
-## Semaine 5 — Remédiation
-
-- Catalogue d'actions.
-- Politiques de risque.
-- Approbations.
-- Exécution contrôlée.
-- Vérification du rétablissement.
-- Audit.
-
-## Semaine 6 — Frontend et communication
-
-- Dashboard.
-- Gestion des incidents.
-- Gestion des approbations.
-- WebSocket.
-- Notifications internes.
-
-## Semaine 7 — Fonctionnalités avancées
-
-- Analytics.
-- Base de connaissances.
-- Chaos Engineering.
-- Tests d'intégration.
-- Sécurité.
-
-## Semaine 8 — Stabilisation
-
-- Corrections.
-- Tests complets.
-- Démonstration.
-- Documentation.
-- Préparation du rapport et de la soutenance.
-
-Le planning est une cible. En cas de retard, protéger le scénario principal et les fonctionnalités P0.
+Ce scénario fonctionne entièrement en local, sans service cloud ni API IA externe.
 
 ---
 
-# 12. Stratégie de développement avec Antigravity
+# 12. Planning et lots
 
-Antigravity doit travailler progressivement.
+Les lots sont autonomes et limités ; chacun est validé par un humain avant le suivant. ✅ = réalisé.
 
-## Règles impératives
+| Semaine | Lots | Livrable vérifiable |
+|---|---|---|
+| S1 ✅ | 1.1 Base technique · 1.2 Modèles et migration · 1.3 Auth JWT/Argon2/RBAC · 1.4 Stabilisation | Stack Compose démarre, connexion Admin, 40 tests |
+| S2 | 2.1 Utilisateurs et environnements · 2.2 Intégration Docker et découverte · 2.3 Validation Admin et drapeaux d'autorisation | Le lab est découvert puis validé depuis l'API |
+| S3 | 3.1 Application de lab et générateur de charge · 3.2 Collecte Celery (métriques, health, dépendances, logs) · 3.3 Chaos Lab (scénarios, `ChaosRun`) | Pannes injectables et étiquetées, données collectées |
+| S4 | 4.1 Règles + z-score robuste + baselines · 4.2 Alertes et incidents · 4.3 Features et export du jeu de données · lancement de la 1ʳᵉ campagne de données | Incident créé automatiquement ; jeu de données v1 |
+| S5 | 5.1 Isolation Forest et fusion · 5.2 Classifieur de causes, calibration, versions de modèle · 5.3 Module d'évaluation (métriques, rapport) | Premiers F1 / macro-F1 mesurés face aux baselines |
+| S6 | 6.1 Catalogue, recommandations, politiques · 6.2 Approbations et remédiation · 6.3 Vérification du rétablissement et audit | Scénario de bout en bout via l'API, MTTR mesuré |
+| S7 | 7.1 Frontend : dashboard, incidents, approbations · 7.2 Frontend : page Performance · 7.3 *(P1)* Retours de l'Admin et champion / challenger | Démonstration complète dans l'interface |
+| S8 | Campagne d'évaluation finale, analyse des erreurs, corrections, CI, documentation, répétition de la soutenance | Rapport d'évaluation final et démonstration répétée |
 
-1. Lire ce cahier des charges avant toute modification.
-2. Examiner l'état réel du dépôt avant d'agir.
-3. Ne jamais supposer qu'un fichier ou une fonctionnalité n'existe pas.
-4. Ne jamais remplacer inutilement l'architecture déjà validée.
-5. Ne pas réécrire les fichiers complets lorsqu'une petite modification suffit.
-6. Ne pas ajouter de dépendance sans justification.
-7. Ne pas ajouter de fonctionnalités non demandées.
-8. Ne pas créer de microservices.
-9. Ne pas utiliser d'API IA payante.
-10. Ne jamais exposer les secrets.
-11. Ne jamais exécuter de commandes Docker arbitraires.
-12. Ne jamais cibler des conteneurs non autorisés.
-13. Ne pas supprimer les volumes ou données existantes.
-14. Ne pas effectuer de migrations destructives sans validation.
-15. Ne pas pousser directement sur `main`.
-16. Ne jamais effectuer de force-push.
-17. Ne pas déclarer une fonctionnalité terminée sans preuve de test.
-
-## Organisation des lots
-
-Chaque lot doit être autonome et limité.
-
-Pour chaque lot, Antigravity doit :
-
-1. Lire les fichiers concernés.
-2. Expliquer brièvement les modifications prévues.
-3. Implémenter uniquement le périmètre demandé.
-4. Ajouter les tests nécessaires.
-5. Exécuter les tests.
-6. Vérifier le fonctionnement avec Docker lorsque pertinent.
-7. Mettre à jour la documentation.
-8. Fournir un compte rendu.
-
-Le compte rendu doit indiquer :
-
-- Fichiers créés.
-- Fichiers modifiés.
-- Fonctionnalités réalisées.
-- Tests exécutés.
-- Résultats obtenus.
-- Problèmes restants.
-- Prochaine étape recommandée.
-
-Les lots ne doivent pas être trop volumineux. Une validation humaine est obligatoire entre les lots importants.
-
-## Git
-
-Organisation recommandée :
-
-- `main` : version stable.
-- `develop` : intégration.
-- `feature/*` : nouvelles fonctionnalités.
-- `fix/*` : corrections.
-
-Les modifications doivent passer par des branches et des Pull Requests.
+En cas de retard, l'ordre de sacrifice est : P1 d'abord, puis l'alternative Gradient Boosting, puis le test de généralisation. **Le scénario de démonstration et l'évaluation H1 / H2 ne sont jamais sacrifiés.**
 
 ---
 
-# 13. Critères d'acceptation du projet
+# 13. Règles pour l'agent de développement
 
-RecoverAI pourra être considéré comme livré lorsque les critères suivants seront satisfaits :
+1. Lire ce cahier des charges et l'état réel du dépôt avant toute modification.
+2. Ne jamais supposer qu'un fichier ou une fonctionnalité n'existe pas.
+3. Ne pas remplacer l'architecture validée ; ne pas réécrire un fichier entier quand une petite modification suffit.
+4. N'ajouter une dépendance qu'avec une justification (scikit-learn, NumPy, pandas et joblib sont prévus).
+5. Ne pas ajouter de fonctionnalités non demandées ; pas de microservices ; pas d'API IA payante.
+6. Ne jamais exposer de secrets ; ne jamais exécuter de commande Docker arbitraire ; ne jamais cibler un conteneur non autorisé.
+7. Ne pas supprimer de volumes ou de données ; pas de migration destructive sans validation.
+8. **Ne jamais évaluer un modèle sur des données utilisées pour son entraînement ou le réglage de ses seuils.**
+9. **Ne jamais annoncer une métrique qui n'a pas été produite par le protocole de la section 7.**
+10. Git : `main` stable, `develop` intégration, `feature/*`, `fix/*`, `docs/*`. Toute Pull Request vise **`develop`**. Jamais de push direct sur `main`, jamais de force-push.
+11. Ne pas déclarer une fonctionnalité terminée sans preuve de test.
 
-- L'application démarre avec Docker Compose.
-- Le frontend communique correctement avec FastAPI.
-- L'authentification fonctionne.
-- Les rôles sont réellement appliqués.
-- La découverte Docker fonctionne.
-- L'Admin peut valider les applications.
-- Les métriques sont collectées.
-- Les anomalies peuvent être détectées.
-- Les alertes peuvent être corrélées.
-- Un incident possède un diagnostic explicable.
-- Des recommandations sont générées à partir d'un catalogue autorisé.
-- Les actions sensibles nécessitent une approbation.
-- Les préconditions sont contrôlées avant exécution.
-- Les remédiations sont auditées.
-- Le rétablissement est vérifié indépendamment de l'exécution.
-- Les incidents et leurs historiques sont consultables.
-- Les tests critiques passent.
-- Le scénario principal de démonstration fonctionne.
-
-Une fonctionnalité partiellement développée ne doit pas être présentée comme entièrement opérationnelle.
+Compte rendu de chaque lot : fichiers créés et modifiés, fonctionnalités réalisées, tests exécutés et résultats, problèmes restants, prochaine étape recommandée.
 
 ---
 
-# 14. Instruction finale destinée à Antigravity
+# 14. Critères d'acceptation
 
-Tu es l'agent de développement principal du projet RecoverAI.
+**Fonctionnels**
 
-Tu dois respecter ce cahier des charges comme référence fonctionnelle et technique.
+- L'application démarre avec Docker Compose ; le frontend communique avec FastAPI.
+- L'authentification et les rôles sont réellement appliqués.
+- La découverte fonctionne et l'Admin valide les applications.
+- Les métriques sont collectées ; les pannes du Chaos Lab sont injectées et étiquetées.
+- Les anomalies sont détectées et regroupées en incidents.
+- Chaque incident a un diagnostic explicable avec une confiance calibrée.
+- Les recommandations proviennent du catalogue ; les actions sensibles exigent une approbation ; les préconditions sont revérifiées.
+- Le rétablissement est vérifié indépendamment de l'exécution ; tout est audité.
+- Le scénario de démonstration fonctionne de bout en bout.
 
-**IMPORTANT : ne commence pas à développer l'ensemble du projet immédiatement.**
+**Scientifiques**
 
-Commence par :
+- Un jeu de données reproductible et versionné existe (section 7.3).
+- Le rapport d'évaluation présente la précision, le rappel, le F1, la PR-AUC, la matrice de confusion, le macro-F1, le score de Brier, le MTTD et le MTTR, comparés aux baselines B0 à B3.
+- Les hypothèses H1 à H4 sont testées, et leur résultat (validé ou non) est discuté honnêtement.
 
-1. Examiner le dépôt et son état Git.
-2. Examiner les dossiers frontend, backend et infrastructure.
-3. Lire les fichiers Docker Compose, Dockerfiles, `.env.example`, README et dépendances.
-4. Vérifier les fonctionnalités déjà présentes.
-5. Identifier les écarts entre l'existant et ce cahier des charges.
-6. Identifier les problèmes techniques ou les risques.
-7. Proposer un plan de développement découpé en petits lots adaptés aux deux mois.
+**Qualité**
 
-Pour cette première intervention, ne réalise aucune réécriture massive et ne supprime aucune donnée.
+- Les tests critiques passent en CI ; la couverture cible est atteinte sur les modules d'intelligence.
 
-Présente un rapport d'audit contenant :
+Une fonctionnalité partiellement développée n'est jamais présentée comme entièrement opérationnelle.
 
-- État actuel du projet.
-- Architecture existante.
-- Fonctionnalités déjà opérationnelles.
-- Fonctionnalités absentes.
-- Problèmes identifiés.
-- Écarts par rapport au cahier des charges.
-- Plan de développement priorisé.
+---
 
-Attends la validation avant de commencer le lot suivant.
-
-**Objectif final : livrer un RecoverAI fonctionnel, sécurisé, démontrable et techniquement défendable devant un jury d'ingénieurs, dans un délai maximal de deux mois.**
-
+**Objectif final :** livrer un RecoverAI fonctionnel, sécurisé, démontrable, **et dont l'intelligence est prouvée par des mesures** : défendable devant un jury d'ingénieurs dans un délai de deux mois.

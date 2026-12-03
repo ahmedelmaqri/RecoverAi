@@ -111,10 +111,10 @@ Hors périmètre : Kubernetes, multi-machines, deep learning, cloud.
 ### Socle obligatoire (à livrer en entier)
 
 1. Authentification, rôles Admin/Operator. *(réalisé : lots 1.1 à 1.4)*
-2. Gestion des utilisateurs et des environnements.
-3. Découverte Docker et validation par l'Admin.
-4. Collecte : métriques Docker, health checks HTTP, dépendances, signaux de logs.
-5. Application de laboratoire et générateur de charge.
+2. Gestion des utilisateurs et des environnements. *(réalisé : lot 2.1)*
+3. Découverte Docker et validation par l'Admin. *(réalisé : lot 2.2)*
+4. Collecte : métriques Docker, health checks HTTP, dépendances, signaux de logs. *(réalisé : lot 3.2)*
+5. Application de laboratoire et générateur de charge. *(réalisé : lot 3.1)*
 6. Chaos Lab : 5 scénarios de panne étiquetés.
 7. Détection : règles + z-score robuste.
 8. Alertes regroupées en incidents, avec leur cycle de vie.
@@ -245,6 +245,8 @@ Development, Testing et Production *(créés par les seeds)*. Chaque environneme
 |---|---|---|---|
 | Faible | automatique | automatique | approbation |
 | Élevé | approbation | approbation | approbation Admin obligatoire |
+
+L'Admin peut désactiver l'exécution automatique des actions à faible risque d'un environnement (elles passent alors en approbation). En production, elle est toujours interdite, y compris par une contrainte en base de données.
 
 ## 5.3 Découverte Docker
 
@@ -539,8 +541,8 @@ Chaque lot est limité, testé, puis validé avant le suivant. ✅ = réalisé.
 | Semaine | Lots | Livrable vérifiable |
 |---|---|---|
 | S1 ✅ | 1.1 Base technique · 1.2 Modèles et migration · 1.3 Auth et rôles · 1.4 Stabilisation | La stack démarre, l'Admin se connecte, 40 tests passent |
-| S2 | 2.1 Utilisateurs et environnements · 2.2 Découverte Docker et validation Admin | Le lab est découvert puis validé via l'API |
-| S3 | 3.1 Application de lab et générateur de charge · 3.2 Collecte Celery | Les métriques du lab sont collectées |
+| S2 ✅ | 2.1 Utilisateurs et environnements · 2.2 Découverte Docker et validation Admin | Le lab est découvert puis validé via l'API |
+| S3 ✅ | 3.1 Application de lab et générateur de charge · 3.2 Collecte Celery | Les métriques du lab sont collectées |
 | S4 | 4.1 Chaos Lab (5 scénarios) · 4.2 Règles, z-score, alertes et incidents | Une panne injectée crée un incident automatiquement |
 | S5 | 5.1 Caractéristiques et export CSV · campagnes de chaos automatiques · 5.2 Random Forest et script d'évaluation | Premiers F1 et matrice de confusion réels |
 | S6 | 6.1 Recommandations, approbations, remédiation · 6.2 Vérification du rétablissement et audit | Le scénario complet fonctionne via l'API, MTTR mesuré |

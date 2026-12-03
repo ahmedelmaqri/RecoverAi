@@ -6,8 +6,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.rate_limit import get_login_limiter
+from app.core.security import create_access_token, hash_password
 from app.database import get_db
-from app.database.models import Base
+from app.database.models import Base, User
+from app.database.seeds import seed_environments, seed_roles
 from app.main import app
 
 # Base de données isolée en mémoire pour les tests Pytest
@@ -81,3 +83,39 @@ async def client(override_get_db) -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
+
+
+@pytest.fixture
+def seeded_users(db_session: Session) -> dict[str, User]:
+    """Rôles et environnements des seeds + un Admin et un Operator actifs."""
+    roles = seed_roles(db_session)
+    seed_environments(db_session)
+    admin = User(
+        email="admin@recoverai.local",
+        hashed_password=hash_password("AdminSecret123!"),
+        full_name="Alice Admin",
+        role_id=roles["admin"].id,
+    )
+    operator = User(
+        email="operator@recoverai.local",
+        hashed_password=hash_password("OperatorSecret123!"),
+        full_name="Bob Operator",
+        role_id=roles["operator"].id,
+    )
+    db_session.add_all([admin, operator])
+    db_session.commit()
+    return {"admin": admin, "operator": operator}
+
+
+def _auth_headers(user: User, role: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user_id=user.id, role=role)}"}
+
+
+@pytest.fixture
+def admin_headers(seeded_users: dict[str, User]) -> dict[str, str]:
+    return _auth_headers(seeded_users["admin"], "admin")
+
+
+@pytest.fixture
+def operator_headers(seeded_users: dict[str, User]) -> dict[str, str]:
+    return _auth_headers(seeded_users["operator"], "operator")

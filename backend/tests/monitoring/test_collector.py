@@ -1,0 +1,300 @@
+"""Lot 3.2 — collecte des métriques (cahier §5.4, §6.2, §9)."""
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database.models import (
+    Application,
+    ApplicationStatus,
+    Container,
+    Environment,
+    HealthCheckResult,
+    MetricSample,
+)
+from app.integrations.docker import (
+    ContainerNotFoundError,
+    DiscoveredContainer,
+    DockerUnavailableError,
+    ResourceUsage,
+)
+from app.integrations.docker.client import usage_from_stats
+from app.modules.monitoring.collector import collect_once, count_log_patterns, purge_old_metrics
+
+NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
+HEALTH_URL = "http://lab-api.test/health"
+MB = 1024 * 1024
+
+
+class FakeGateway:
+    def __init__(self):
+        self.states: dict[str, DiscoveredContainer] = {}
+        self.usage: dict[str, ResourceUsage] = {}
+        self.logs: dict[str, str] = {}
+        self.unavailable = False
+        self.stats_error = False
+        self.log_calls: list[tuple[str, datetime]] = []
+
+    def _check(self):
+        if self.unavailable:
+            raise DockerUnavailableError("Docker est injoignable")
+
+    def inspect_container(self, docker_id):
+        self._check()
+        if docker_id not in self.states:
+            raise ContainerNotFoundError("introuvable")
+        return self.states[docker_id]
+
+    def container_stats(self, docker_id):
+        self._check()
+        if self.stats_error:
+            raise DockerUnavailableError("stats indisponibles")
+        return self.usage[docker_id]
+
+    def container_logs(self, docker_id, since):
+        self._check()
+        self.log_calls.append((docker_id, since))
+        return self.logs.get(docker_id, "")
+
+
+def state(docker_id, status="running", **kwargs):
+    return DiscoveredContainer(docker_id=docker_id, name=docker_id, image="img", state=status, **kwargs)
+
+
+def http_client(status_code=200, body=None, error=None):
+    def handler(request):
+        if error:
+            raise error
+        return httpx.Response(status_code, json=body if body is not None else {"status": "ok"})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture
+def lab(db_session: Session, seeded_users):
+    """Application validée (api surveillée + health check, db surveillée, load non surveillé)
+    et une application en attente dont le conteneur est marqué surveillé (ne doit pas être collecté)."""
+    env = db_session.execute(select(Environment).where(Environment.name == "production")).scalar_one()
+    validated = Application(name="recoverai-lab", compose_project="recoverai-lab", environment=env,
+                            status=ApplicationStatus.VALIDATED)
+    pending = Application(name="other", compose_project="other", environment=env, status=ApplicationStatus.PENDING)
+    containers = {
+        "api": Container(application=validated, docker_id="api", name="lab-api", image="img", state="running",
+                         is_monitored=True, labels={"recoverai.healthcheck.url": HEALTH_URL}),
+        "db": Container(application=validated, docker_id="db", name="lab-db", image="img", state="running",
+                        is_monitored=True, labels={}),
+        "load": Container(application=validated, docker_id="load", name="lab-load", image="img", state="running",
+                          is_monitored=False, labels={}),
+        "pending": Container(application=pending, docker_id="pending", name="x", image="img", state="running",
+                             is_monitored=True, labels={}),
+        "gone": Container(application=validated, docker_id="gone", name="old", image="img", state="removed",
+                          is_monitored=True, labels={}),
+    }
+    db_session.add_all([validated, pending, *containers.values()])
+    db_session.commit()
+    return containers
+
+
+@pytest.fixture
+def gateway():
+    fake = FakeGateway()
+    fake.states = {"api": state("api", health="healthy"), "db": state("db")}
+    fake.usage = {
+        "api": ResourceUsage(cpu_percent=12.5, memory_usage_bytes=64 * MB, memory_limit_bytes=256 * MB),
+        "db": ResourceUsage(cpu_percent=1.0, memory_usage_bytes=32 * MB, memory_limit_bytes=256 * MB),
+    }
+    fake.logs = {"api": "INFO ok\nERROR boom\nTraceback Exception: x\nconnection refused\nread timed out\n"}
+    return fake
+
+
+def samples(db: Session, container: Container) -> list[MetricSample]:
+    return db.execute(
+        select(MetricSample).where(MetricSample.container_id == container.id).order_by(MetricSample.collected_at)
+    ).scalars().all()
+
+
+# --- sélection ----------------------------------------------------------------
+
+def test_only_monitored_containers_of_validated_apps(db_session, lab, gateway):
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert summary.containers == 2
+    assert summary.ok == 2
+    collected = {c for (c,) in db_session.execute(select(MetricSample.container_id))}
+    assert collected == {lab["api"].id, lab["db"].id}
+
+
+# --- valeurs -------------------------------------------------------------------
+
+def test_running_container_sample(db_session, lab, gateway):
+    collect_once(db_session, gateway, http_client(), now=NOW)
+    (sample,) = samples(db_session, lab["api"])
+    assert sample.status == "ok" and sample.error is None
+    assert sample.state == "running" and sample.health == "healthy"
+    assert sample.cpu_percent == 12.5
+    assert sample.memory_percent == 25.0
+    assert sample.log_error_count == 1
+    assert sample.log_exception_count == 1
+    assert sample.log_connection_refused_count == 1
+    assert sample.log_timeout_count == 1
+
+
+def test_stopped_container_has_null_resources_not_zero(db_session, lab, gateway):
+    gateway.states["db"] = state("db", status="exited", exit_code=137, oom_killed=True)
+    collect_once(db_session, gateway, http_client(), now=NOW)
+    (sample,) = samples(db_session, lab["db"])
+    assert sample.status == "ok"
+    assert sample.state == "exited"
+    assert sample.exit_code == 137 and sample.oom_killed is True
+    assert sample.cpu_percent is None and sample.memory_percent is None
+    db_session.refresh(lab["db"])
+    assert lab["db"].state == "exited"
+
+
+def test_stats_failure_is_partial_and_explicit(db_session, lab, gateway):
+    gateway.stats_error = True
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert summary.partial == 2
+    (sample,) = samples(db_session, lab["api"])
+    assert sample.status == "partial"
+    assert "stats" in sample.error
+    assert sample.cpu_percent is None
+    assert sample.state == "running"
+
+
+def test_docker_unavailable_is_recorded_as_error(db_session, lab, gateway):
+    gateway.unavailable = True
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert summary.error == 2
+    (sample,) = samples(db_session, lab["db"])
+    assert sample.status == "error"
+    assert "injoignable" in sample.error
+    assert sample.state is None and sample.cpu_percent is None and sample.log_error_count is None
+
+
+def test_logs_read_since_previous_collection(db_session, lab, gateway):
+    collect_once(db_session, gateway, http_client(), now=NOW)
+    collect_once(db_session, gateway, http_client(), now=NOW + timedelta(seconds=15))
+    api_calls = [since for docker_id, since in gateway.log_calls if docker_id == "api"]
+    assert api_calls[0] == NOW - timedelta(seconds=15)
+    assert api_calls[1] == NOW
+
+
+def test_count_log_patterns():
+    logs = "ERROR a\nerror lower\nValueError: x\nException\nConnection Refused\nTimeout\nTIMED OUT\n"
+    assert count_log_patterns(logs) == {
+        "log_error_count": 1,
+        "log_exception_count": 1,
+        "log_connection_refused_count": 1,
+        "log_timeout_count": 2,
+    }
+
+
+# --- health checks ----------------------------------------------------------------
+
+def _check(db: Session, container: Container) -> HealthCheckResult:
+    return db.execute(select(HealthCheckResult).where(HealthCheckResult.container_id == container.id)).scalar_one()
+
+
+def test_health_check_ok_with_dependencies(db_session, lab, gateway):
+    body = {"status": "ok", "dependencies": {"lab-db": "up"}}
+    summary = collect_once(db_session, gateway, http_client(200, body), now=NOW)
+    assert summary.health_checks == 1  # seul lab-api a un label de health check
+    check = _check(db_session, lab["api"])
+    assert check.success is True and check.status_code == 200
+    assert check.latency_ms is not None
+    assert check.dependencies == {"lab-db": "up"}
+
+
+def test_health_check_dependency_down(db_session, lab, gateway):
+    body = {"detail": {"status": "degraded", "dependencies": {"lab-db": "down"}}}
+    collect_once(db_session, gateway, http_client(503, body), now=NOW)
+    check = _check(db_session, lab["api"])
+    assert check.success is False and check.status_code == 503
+    assert check.dependencies == {"lab-db": "down"}
+
+
+def test_health_check_unreachable(db_session, lab, gateway):
+    collect_once(db_session, gateway, http_client(error=httpx.ConnectError("refused")), now=NOW)
+    check = _check(db_session, lab["api"])
+    assert check.success is False
+    assert check.status_code is None and check.latency_ms is None
+    assert "ConnectError" in check.error
+
+
+# --- rétention -------------------------------------------------------------------
+
+def test_purge_keeps_seven_days(db_session, lab, gateway):
+    collect_once(db_session, gateway, http_client(), now=NOW - timedelta(days=8))
+    collect_once(db_session, gateway, http_client(), now=NOW - timedelta(days=1))
+    deleted = purge_old_metrics(db_session, now=NOW)
+    assert deleted == 3  # 2 mesures + 1 health check de J-8
+    assert len(samples(db_session, lab["api"])) == 1
+
+
+# --- calcul des stats Docker --------------------------------------------------------
+
+def test_usage_from_docker_stats():
+    stats = {
+        "cpu_stats": {"cpu_usage": {"total_usage": 2_000_000}, "system_cpu_usage": 20_000_000, "online_cpus": 2},
+        "precpu_stats": {"cpu_usage": {"total_usage": 1_000_000}, "system_cpu_usage": 10_000_000},
+        "memory_stats": {"usage": 100 * MB, "limit": 200 * MB, "stats": {"inactive_file": 20 * MB}},
+    }
+    usage = usage_from_stats(stats)
+    assert usage.cpu_percent == 20.0
+    assert usage.memory_usage_bytes == 80 * MB
+    assert usage.memory_percent == 40.0
+
+
+def test_usage_from_incomplete_stats_is_none():
+    usage = usage_from_stats({"cpu_stats": {}, "precpu_stats": {}, "memory_stats": {}})
+    assert usage.cpu_percent is None
+    assert usage.memory_usage_bytes is None
+    assert usage.memory_percent is None
+
+
+# --- API -------------------------------------------------------------------------
+
+async def test_overview_and_metrics_endpoints(client: AsyncClient, operator_headers, db_session, lab, gateway):
+    now = datetime.now(timezone.utc)
+    collect_once(db_session, gateway, http_client(), now=now - timedelta(seconds=15))
+    collect_once(db_session, gateway, http_client(), now=now)
+
+    response = await client.get("/api/v1/monitoring/overview", headers=operator_headers)
+    assert response.status_code == 200
+    overview = {c["name"]: c for c in response.json()}
+    assert set(overview) == {"lab-api", "lab-db"}
+    assert overview["lab-api"]["latest_sample"]["cpu_percent"] == 12.5
+    assert overview["lab-api"]["latest_health_check"]["success"] is True
+    assert overview["lab-db"]["latest_health_check"] is None
+
+    response = await client.get(
+        f"/api/v1/monitoring/containers/{lab['api'].id}/metrics?minutes=5", headers=operator_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["samples"]) == 2 and len(body["health_checks"]) == 2
+    assert body["samples"][0]["collected_at"] < body["samples"][1]["collected_at"]
+
+
+async def test_monitoring_requires_auth_and_existing_container(client: AsyncClient, operator_headers):
+    assert (await client.get("/api/v1/monitoring/overview")).status_code == 401
+    response = await client.get("/api/v1/monitoring/containers/999/metrics", headers=operator_headers)
+    assert response.status_code == 404
+
+
+# --- Celery ------------------------------------------------------------------------
+
+def test_celery_schedule_and_tasks():
+    from app.workers import tasks  # noqa: F401  (enregistre les tâches)
+    from app.workers.celery_app import celery_app
+
+    schedule = celery_app.conf.beat_schedule
+    assert schedule["collect-metrics"]["schedule"] == 15.0
+    assert schedule["collect-metrics"]["task"] == "recoverai.collect_metrics"
+    assert schedule["discover-containers"]["schedule"] == 300.0
+    assert schedule["purge-old-metrics"]["schedule"] == 86400.0
+    for name in ("recoverai.collect_metrics", "recoverai.discover_containers", "recoverai.purge_old_metrics"):
+        assert name in celery_app.tasks

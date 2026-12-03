@@ -3,6 +3,7 @@ from app.database.models.application import Application, ApplicationStatus
 from app.database.models.base import Base, TimestampMixin
 from app.database.models.container import Container
 from app.database.models.environment import Environment
+from app.database.models.metrics import HealthCheckResult, MetricSample
 from app.database.models.role import Role
 from app.database.models.user import User
 
@@ -15,4 +16,6 @@ __all__ = [
     "Application",
     "ApplicationStatus",
     "Container",
+    "MetricSample",
+    "HealthCheckResult",
 ]

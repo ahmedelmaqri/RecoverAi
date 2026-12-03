@@ -1,0 +1,205 @@
+"""Lecture des conteneurs via le Docker SDK for Python.
+
+Cette couche est en **lecture seule** : elle n'expose aucune méthode capable de
+démarrer, arrêter ou modifier un conteneur (cahier §4.3 et §5.3 : la découverte
+et la collecte ne donnent jamais le droit d'exécuter une action corrective).
+"""
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Iterator, Optional, Protocol
+
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
+COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
+
+
+class DockerUnavailableError(RuntimeError):
+    """Le démon Docker est injoignable (Docker Desktop arrêté, socket non monté…)."""
+
+
+class ContainerNotFoundError(RuntimeError):
+    """Le conteneur n'existe plus côté Docker."""
+
+
+@dataclass(frozen=True)
+class DiscoveredContainer:
+    """Instantané d'un conteneur tel que renvoyé par l'API Docker."""
+
+    docker_id: str
+    name: str
+    image: str
+    state: str
+    health: Optional[str] = None
+    restart_count: int = 0
+    ports: list[str] = field(default_factory=list)
+    labels: dict[str, str] = field(default_factory=dict)
+    exit_code: Optional[int] = None
+    oom_killed: Optional[bool] = None
+
+    @property
+    def compose_project(self) -> Optional[str]:
+        return self.labels.get(COMPOSE_PROJECT_LABEL)
+
+    @property
+    def compose_service(self) -> Optional[str]:
+        return self.labels.get(COMPOSE_SERVICE_LABEL)
+
+
+@dataclass(frozen=True)
+class ResourceUsage:
+    cpu_percent: Optional[float]
+    memory_usage_bytes: Optional[int]
+    memory_limit_bytes: Optional[int]
+
+    @property
+    def memory_percent(self) -> Optional[float]:
+        if self.memory_usage_bytes is None or not self.memory_limit_bytes:
+            return None
+        return round(100.0 * self.memory_usage_bytes / self.memory_limit_bytes, 2)
+
+
+class DockerGateway(Protocol):
+    def list_containers(self) -> list[DiscoveredContainer]:
+        """Liste tous les conteneurs (y compris arrêtés)."""
+        ...
+
+    def inspect_container(self, docker_id: str) -> DiscoveredContainer:
+        """État courant d'un conteneur (lève ContainerNotFoundError s'il a disparu)."""
+        ...
+
+    def container_stats(self, docker_id: str) -> ResourceUsage:
+        """Consommation CPU / mémoire instantanée d'un conteneur en marche."""
+        ...
+
+    def container_logs(self, docker_id: str, since: datetime) -> str:
+        """Logs stdout/stderr produits depuis `since`."""
+        ...
+
+
+def _format_ports(raw_ports: Optional[dict[str, Any]]) -> list[str]:
+    """{"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8000"}]} → ["0.0.0.0:8000->8000/tcp"]."""
+    formatted: list[str] = []
+    for container_port, bindings in sorted((raw_ports or {}).items()):
+        if not bindings:
+            formatted.append(container_port)
+            continue
+        for binding in bindings:
+            formatted.append(f"{binding.get('HostIp', '')}:{binding.get('HostPort', '')}->{container_port}")
+    return formatted
+
+
+def container_from_attrs(attrs: dict[str, Any]) -> DiscoveredContainer:
+    """Convertit le résultat d'un `docker inspect` en DiscoveredContainer."""
+    state = attrs.get("State") or {}
+    config = attrs.get("Config") or {}
+    network = attrs.get("NetworkSettings") or {}
+    return DiscoveredContainer(
+        docker_id=attrs["Id"],
+        name=(attrs.get("Name") or "").lstrip("/"),
+        image=config.get("Image") or attrs.get("Image", ""),
+        state=state.get("Status", "unknown"),
+        health=(state.get("Health") or {}).get("Status"),
+        restart_count=int(attrs.get("RestartCount") or 0),
+        ports=_format_ports(network.get("Ports")),
+        labels=dict(config.get("Labels") or {}),
+        exit_code=state.get("ExitCode"),
+        oom_killed=state.get("OOMKilled"),
+    )
+
+
+def usage_from_stats(stats: dict[str, Any]) -> ResourceUsage:
+    """Calcule CPU % et mémoire comme `docker stats`.
+
+    CPU % = Δ(usage conteneur) / Δ(usage système) × nombre de CPU × 100.
+    Mémoire = usage − cache de fichiers inactif (cgroup v2 : inactive_file, v1 : total_inactive_file).
+    Une valeur impossible à calculer reste None (jamais 0 par défaut).
+    """
+    cpu = stats.get("cpu_stats") or {}
+    precpu = stats.get("precpu_stats") or {}
+    cpu_percent: Optional[float] = None
+    try:
+        cpu_delta = cpu["cpu_usage"]["total_usage"] - precpu["cpu_usage"]["total_usage"]
+        system_delta = cpu["system_cpu_usage"] - precpu["system_cpu_usage"]
+        online = cpu.get("online_cpus") or len(cpu["cpu_usage"].get("percpu_usage") or []) or 1
+        if system_delta > 0 and cpu_delta >= 0:
+            cpu_percent = round(cpu_delta / system_delta * online * 100.0, 2)
+    except (KeyError, TypeError):
+        cpu_percent = None
+
+    memory = stats.get("memory_stats") or {}
+    usage = memory.get("usage")
+    limit = memory.get("limit")
+    if usage is not None:
+        details = memory.get("stats") or {}
+        cache = details.get("inactive_file", details.get("total_inactive_file", 0))
+        usage = max(0, usage - cache)
+    return ResourceUsage(cpu_percent=cpu_percent, memory_usage_bytes=usage, memory_limit_bytes=limit or None)
+
+
+class SdkDockerGateway:
+    """Implémentation réelle reposant sur le socket Docker local (un client réutilisé)."""
+
+    def __init__(self) -> None:
+        self._client = None
+
+    def _docker(self):
+        import docker
+        from docker.errors import DockerException
+
+        if self._client is None:
+            try:
+                self._client = docker.from_env(timeout=10)
+            except DockerException as exc:
+                raise DockerUnavailableError(f"Docker est injoignable : {exc}") from exc
+        return self._client
+
+    def _get(self, docker_id: str):
+        from docker.errors import DockerException, NotFound
+
+        try:
+            return self._docker().containers.get(docker_id)
+        except NotFound as exc:
+            raise ContainerNotFoundError(f"Conteneur {docker_id[:12]} introuvable.") from exc
+        except DockerException as exc:
+            raise DockerUnavailableError(f"Docker est injoignable : {exc}") from exc
+
+    def list_containers(self) -> list[DiscoveredContainer]:
+        from docker.errors import DockerException
+
+        try:
+            return [container_from_attrs(c.attrs) for c in self._docker().containers.list(all=True)]
+        except DockerException as exc:
+            raise DockerUnavailableError(f"Docker est injoignable : {exc}") from exc
+
+    def inspect_container(self, docker_id: str) -> DiscoveredContainer:
+        return container_from_attrs(self._get(docker_id).attrs)
+
+    def container_stats(self, docker_id: str) -> ResourceUsage:
+        from docker.errors import DockerException
+
+        try:
+            return usage_from_stats(self._get(docker_id).stats(stream=False))
+        except DockerException as exc:
+            raise DockerUnavailableError(f"Lecture des stats impossible : {exc}") from exc
+
+    def container_logs(self, docker_id: str, since: datetime) -> str:
+        from docker.errors import DockerException
+
+        try:
+            raw = self._get(docker_id).logs(stdout=True, stderr=True, since=since, timestamps=False)
+        except DockerException as exc:
+            raise DockerUnavailableError(f"Lecture des logs impossible : {exc}") from exc
+        return raw.decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+
+def get_docker_gateway() -> Iterator[DockerGateway]:
+    """Dépendance FastAPI ; remplacée par un faux client dans les tests."""
+    gateway = SdkDockerGateway()
+    try:
+        yield gateway
+    finally:
+        gateway.close()

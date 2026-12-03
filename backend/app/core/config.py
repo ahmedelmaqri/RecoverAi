@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     initial_admin_email: Optional[str] = None
     initial_admin_password: Optional[str] = None
 
+    # Découverte Docker (lot 2.2)
+    # Projet Compose de RecoverAI lui-même : jamais découvert ni ciblé.
+    recoverai_compose_project: str = "recoverai"
+    # Seul projet dont les conteneurs peuvent devenir cibles du Chaos Lab.
+    chaos_lab_compose_project: str = "recoverai-lab"
+
+    # Collecte (lot 3.2, cahier §5.4 et §6.2)
+    collection_interval_seconds: int = Field(default=15, ge=5, le=60)
+    discovery_interval_seconds: int = Field(default=300, ge=30)
+    metrics_retention_days: int = Field(default=7, ge=1)
+    health_check_timeout_seconds: float = Field(default=3.0, gt=0, le=10)
+
 
 @lru_cache
 def get_settings() -> Settings:

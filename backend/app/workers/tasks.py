@@ -35,3 +35,21 @@ def discover_containers() -> dict:
 def purge_metrics() -> int:
     with SessionLocal() as db:
         return purge_old_metrics(db)
+
+
+# --- Chaos Lab (file « chaos », worker dédié) ------------------------------------
+
+
+@celery_app.task(name="recoverai.chaos_run", ignore_result=True, expires=None, soft_time_limit=900, time_limit=960)
+def chaos_run(run_id: int) -> str:
+    from app.integrations.docker.chaos import SdkChaosActuator
+    from app.modules.chaos.lab_client import HttpLabFaultClient
+    from app.modules.chaos.service import execute_run
+
+    actuator, lab = SdkChaosActuator(), HttpLabFaultClient()
+    try:
+        with SessionLocal() as db:
+            return execute_run(db, run_id, actuator, lab).status
+    finally:
+        actuator.close()
+        lab.close()

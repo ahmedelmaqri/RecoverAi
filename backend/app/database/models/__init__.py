@@ -1,6 +1,7 @@
 """Exports centraux de tous les modèles SQLAlchemy pour RecoverAI et Alembic."""
 from app.database.models.application import Application, ApplicationStatus
 from app.database.models.base import Base, TimestampMixin
+from app.database.models.chaos import ChaosRun, ChaosScenario
 from app.database.models.container import Container
 from app.database.models.environment import Environment
 from app.database.models.metrics import HealthCheckResult, MetricSample
@@ -18,4 +19,6 @@ __all__ = [
     "Container",
     "MetricSample",
     "HealthCheckResult",
+    "ChaosScenario",
+    "ChaosRun",
 ]

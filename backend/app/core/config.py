@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     metrics_retention_days: int = Field(default=7, ge=1)
     health_check_timeout_seconds: float = Field(default=3.0, gt=0, le=10)
 
+    # Chaos Lab (lot 4.1, cahier §5.12)
+    # URL de lab-api vue depuis le worker de chaos (port publié sur l'hôte).
+    chaos_lab_api_url: str = "http://host.docker.internal:18080"
+    # Jeton exigé par les endpoints /faults de lab-api (même valeur que LAB_FAULT_TOKEN du lab).
+    lab_fault_token: str = ""
+    # Délai maximal pour que le lab redevienne sain après la procédure d'arrêt.
+    chaos_recovery_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+
 
 @lru_cache
 def get_settings() -> Settings:

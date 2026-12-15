@@ -21,6 +21,9 @@ x-backend-env: &backend-env
   COLLECTION_INTERVAL_SECONDS: ${COLLECTION_INTERVAL_SECONDS:-15}
   DISCOVERY_INTERVAL_SECONDS: ${DISCOVERY_INTERVAL_SECONDS:-300}
   METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-7}
+  CHAOS_LAB_API_URL: ${CHAOS_LAB_API_URL:-http://host.docker.internal:18080}
+  # Même valeur que LAB_FAULT_TOKEN dans lab/docker-compose.yml.
+  LAB_FAULT_TOKEN: ${LAB_FAULT_TOKEN:-change_me_lab_fault_token}
 
 services:
   db:
@@ -97,6 +100,29 @@ services:
       - ./backend:/app
       # Lecture seule de l'API Docker (stats, état, logs). Aucune action corrective ici.
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    networks:
+      - recoverai-net
+
+  # Chaos Lab (lot 4.1) : seul service autorisé à arrêter / redémarrer un conteneur,
+  # et uniquement ceux du projet recoverai-lab (vérifié avant chaque action).
+  # Une panne à la fois : file « chaos », concurrence 1.
+  chaos-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "chaos", "-n", "chaos@%h"]
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app
+      - /var/run/docker.sock:/var/run/docker.sock
     environment: *backend-env
     extra_hosts:
       - "host.docker.internal:host-gateway"

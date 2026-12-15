@@ -28,6 +28,9 @@ htmlcov/
 coverage.xml
 *.cover
 
+# Jeux de données exportés (lot 4.1 / 5.1) : volumineux, régénérables depuis la base
+backend/data/
+
 # IDE
 .vscode/
 .idea/

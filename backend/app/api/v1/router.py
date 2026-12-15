@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from app.modules.auth.router import router as auth_router
+from app.modules.chaos.router import router as chaos_router
 from app.modules.discovery.router import infrastructure_router
 from app.modules.discovery.router import router as discovery_router
 from app.modules.environments.router import router as environments_router
@@ -17,5 +18,6 @@ api_v1_router.include_router(environments_router)
 api_v1_router.include_router(discovery_router)
 api_v1_router.include_router(infrastructure_router)
 api_v1_router.include_router(monitoring_router)
+api_v1_router.include_router(chaos_router)
 
 __all__ = ["api_v1_router"]

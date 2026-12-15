@@ -22,6 +22,8 @@ celery_app.conf.update(
     # Une collecte en retard est inutile : on ne la garde pas plus d'un intervalle.
     task_default_expires=settings.collection_interval_seconds,
     worker_prefetch_multiplier=1,
+    # Les pannes passent par une file dédiée, consommée par le seul worker de chaos (lot 4.1).
+    task_routes={"recoverai.chaos_*": {"queue": "chaos"}},
     beat_schedule={
         "collect-metrics": {
             "task": "recoverai.collect_metrics",

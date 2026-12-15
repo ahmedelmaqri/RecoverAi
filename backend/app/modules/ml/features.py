@@ -143,14 +143,22 @@ def _slope_per_minute(points: list[tuple[datetime, float]]) -> Optional[float]:
     return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom, 4)
 
 
+def robust_stats(baseline: list[float], mad_floor: float) -> tuple[float, float]:
+    """Médiane et MAD de la baseline (MAD bornée par un plancher)."""
+    median = statistics.median(baseline)
+    return median, max(statistics.median(abs(x - median) for x in baseline), mad_floor)
+
+
+def z_from_stats(value: float, median: float, mad: float) -> float:
+    z = 0.6745 * (value - median) / mad
+    return round(max(-Z_CLIP, min(Z_CLIP, z)), 4)
+
+
 def robust_z(value: Optional[float], baseline: list[float], mad_floor: float) -> Optional[float]:
     """z_r = 0,6745 × (x − médiane) / MAD (cahier §5.5), MAD bornée par un plancher, |z| ≤ 50."""
     if value is None or len(baseline) < MIN_BASELINE_SAMPLES:
         return None
-    median = statistics.median(baseline)
-    mad = max(statistics.median(abs(x - median) for x in baseline), mad_floor)
-    z = 0.6745 * (value - median) / mad
-    return round(max(-Z_CLIP, min(Z_CLIP, z)), 4)
+    return z_from_stats(value, *robust_stats(baseline, mad_floor))
 
 
 class _Series:

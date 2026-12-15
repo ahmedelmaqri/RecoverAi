@@ -6,11 +6,10 @@ devient vraie. La baseline est faite des mesures qui précèdent la fenêtre
 (au plus `baseline_ready_samples`) et passe par trois états :
 Collecting (aucune décision), Learning (alerte « faible fiabilité »), Ready.
 """
-import statistics
 from dataclasses import dataclass
 from typing import Optional
 
-from app.modules.ml.features import MAD_FLOOR, robust_z
+from app.modules.ml.features import MAD_FLOOR, MIN_BASELINE_SAMPLES, robust_stats, z_from_stats
 
 COLLECTING = "collecting"
 LEARNING = "learning"
@@ -48,6 +47,38 @@ def baseline_state(size: int, min_samples: int, ready_samples: int) -> str:
     return READY if size >= ready_samples else LEARNING
 
 
+@dataclass(frozen=True)
+class WindowScores:
+    """z-scores des m + 1 dernières mesures face à la baseline qui les précède."""
+
+    state: str
+    z: list[float]
+    recent: list[float]
+    median: float
+    baseline_size: int
+
+
+def window_scores(
+    metric: str, values: list[Optional[float]], m: int, min_samples: int, ready_samples: int
+) -> Optional[WindowScores]:
+    """`values` : la série complète, la plus récente en dernier (NULL = mesure manquante)."""
+    if len(values) < m + 1 or any(v is None for v in values[-(m + 1):]):
+        return None
+    recent = [float(v) for v in values[-(m + 1):]]
+    baseline = [float(v) for v in values[-(m + 1 + ready_samples): -(m + 1)] if v is not None]
+    state = baseline_state(len(baseline), min_samples, ready_samples)
+    if state == COLLECTING or len(baseline) < MIN_BASELINE_SAMPLES:
+        return None
+    median, mad = robust_stats(baseline, METRICS[metric])
+    return WindowScores(state, [z_from_stats(v, median, mad) for v in recent], recent, round(median, 4), len(baseline))
+
+
+def fires(z: list[float], k: float) -> bool:
+    """Front montant : les m dernières mesures dépassent k, mais pas toute la fenêtre précédente."""
+    anomalous = [abs(value) > k for value in z]
+    return all(anomalous[1:]) and not all(anomalous[:-1])
+
+
 def evaluate_series(
     metric: str,
     values: list[Optional[float]],
@@ -56,21 +87,7 @@ def evaluate_series(
     min_samples: int,
     ready_samples: int,
 ) -> Optional[ZHit]:
-    """`values` : la série complète, la plus récente en dernier (NULL = mesure manquante)."""
-    if len(values) < m + 1 or any(v is None for v in values[-(m + 1):]):
+    scores = window_scores(metric, values, m, min_samples, ready_samples)
+    if scores is None or not fires(scores.z, k):
         return None
-    recent = [float(v) for v in values[-(m + 1):]]
-    baseline = [float(v) for v in values[-(m + 1 + ready_samples): -(m + 1)] if v is not None]
-    state = baseline_state(len(baseline), min_samples, ready_samples)
-    if state == COLLECTING:
-        return None
-    floor = METRICS[metric]
-    z = [robust_z(v, baseline, floor) for v in recent]
-    if any(value is None for value in z):
-        return None
-    anomalous = [abs(value) > k for value in z]
-    # Déclenchement au front montant : les m dernières sont anormales, mais pas la fenêtre précédente.
-    if not all(anomalous[1:]) or all(anomalous[:-1]):
-        return None
-    median = round(statistics.median(baseline), 4)
-    return ZHit(metric, recent[-1], z[-1], state, len(baseline), median, recent[1:])
+    return ZHit(metric, scores.recent[-1], scores.z[-1], scores.state, scores.baseline_size, scores.median, scores.recent[1:])

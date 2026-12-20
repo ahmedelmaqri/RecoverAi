@@ -4,7 +4,8 @@
 //
 // Prérequis Jenkins :
 //   - Plugins : Pipeline, Git, Slack Notification
-//   - Credential "slack-token" (Secret text) : jeton du bot Slack (xoxb-...)
+//   - App Slack « Jenkins CI » ajoutée au canal #jenkins-ci
+//   - Credential "slack-token" (Secret text) : Integration Token de l'app Jenkins CI
 //   - Python >= 3.12 et Node.js >= 18 sur l'agent
 // =============================================================================
 
@@ -19,6 +20,7 @@ pipeline {
     }
 
     environment {
+        SLACK_TEAM       = 'ahmed-6b02368'
         SLACK_CHANNEL    = '#jenkins-ci'
         SLACK_CREDENTIAL = 'slack-token'
         VENV_DIR         = '.venv-ci'
@@ -115,7 +117,7 @@ def notifySlack(String color, String message) {
     try {
         slackSend(channel: env.SLACK_CHANNEL,
                   tokenCredentialId: env.SLACK_CREDENTIAL,
-                  botUser: true,
+                  teamDomain: env.SLACK_TEAM,
                   color: color,
                   message: message)
     } catch (err) {

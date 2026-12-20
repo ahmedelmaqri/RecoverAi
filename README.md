@@ -72,3 +72,6 @@ sur cette branche (script : `Jenkinsfile`).
 
 ### SonarQube — Quality Gate TP-SAST
 ![Quality Gate](tp-sonarqube/captures/09-sonar-quality-gate.png)
+
+### Slack — notifications du pipeline SonarQube (`#jenkins-ci`)
+![Slack](tp-sonarqube/captures/10-slack-notifications.png)

@@ -127,4 +127,4 @@ Problèmes détectés par SonarQube :
   (`api/ce/task` puis `api/qualitygates/project_status`), ce qui évite d'exposer Jenkins au conteneur.
 - **Protection des secrets GitHub** : la fausse clé de démonstration au format Stripe (`sk_live_…`)
   a été bloquée au push par *GitHub Push Protection*. Elle a été remplacée par une valeur neutre
-  (`DEMO-API-KEY-…`) : preuve qu’N contrôle de secrets en amont complète utilement le SAST.
+  (`DEMO-API-KEY-…`) : preuve qu'un contrôle de secrets en amont complète utilement le SAST.

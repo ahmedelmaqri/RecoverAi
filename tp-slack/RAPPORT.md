@@ -50,7 +50,7 @@ RecoverAI, et qui notifie automatiquement un canal Slack de l'état de chaque ex
 Choix techniques :
 
 - **Fonction `notifySlack`** encapsulée dans un `try/catch` : une panne de Slack ne fait pas échouer le build.
-- **Fonction `run`** : choisit `sh` ou `bat` selon l'agent, le même Jenkinsfile fonctionne sous Linux et Windows.
+- **Fonction `runCmd`** : choisit `sh` ou `bat` selon l'agent, le même Jenkinsfile fonctionne sous Linux et Windows.
 - **Options** : horodatage des logs, timeout de 30 min, pas de builds concurrents, conservation des 10 derniers builds.
 
 ## 6. Résultats
@@ -61,8 +61,9 @@ Choix techniques :
 
 ## 7. Difficultés et solutions
 
-- **Agent Windows** : les commandes `sh` ne fonctionnent pas ; ajout d'une fonction `run` qui bascule vers `bat`.
+- **Agent Windows** : les commandes `sh` ne fonctionnent pas ; ajout d'une fonction `runCmd` qui bascule vers `bat`.
 - **Sécurité du jeton** : stocké dans le gestionnaire de credentials de Jenkins, jamais dans le dépôt.
+- **Nom réservé** : une fonction nommée `run` entre en conflit avec une étape Jenkins existante (« Step does not take a single required parameter ») ; elle a été renommée `runCmd`.
 - **Bot absent du canal** : Slack renvoie `not_in_channel` ; il faut inviter le bot dans le canal.
 
 ## 8. Conclusion

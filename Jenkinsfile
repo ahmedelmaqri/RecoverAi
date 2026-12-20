@@ -40,9 +40,9 @@ pipeline {
         stage('Backend — installation') {
             steps {
                 dir('backend') {
-                    run 'python -m venv ' + env.VENV_DIR
-                    run venvCmd('python -m pip install --upgrade pip --quiet')
-                    run venvCmd('python -m pip install -e ".[dev]" --quiet')
+                    runCmd 'python -m venv ' + env.VENV_DIR
+                    runCmd venvCmd('python -m pip install --upgrade pip --quiet')
+                    runCmd venvCmd('python -m pip install -e ".[dev]" --quiet')
                 }
             }
         }
@@ -51,7 +51,7 @@ pipeline {
             steps {
                 dir('backend') {
                     // Compile tous les modules Python : échoue à la moindre erreur de syntaxe
-                    run venvCmd('python -m compileall -q app')
+                    runCmd venvCmd('python -m compileall -q app')
                 }
             }
         }
@@ -59,7 +59,7 @@ pipeline {
         stage('Backend — tests') {
             steps {
                 dir('backend') {
-                    run venvCmd('python -m pytest -q --junitxml=test-results.xml')
+                    runCmd venvCmd('python -m pytest -q --junitxml=test-results.xml')
                 }
             }
             post {
@@ -72,9 +72,9 @@ pipeline {
         stage('Frontend — build') {
             steps {
                 dir('frontend') {
-                    run 'npm ci --no-audit --no-fund'
+                    runCmd 'npm ci --no-audit --no-fund'
                     // tsc (compilation TypeScript) puis bundle Vite
-                    run 'npm run build'
+                    runCmd 'npm run build'
                 }
             }
             post {
@@ -99,7 +99,7 @@ pipeline {
 }
 
 // Exécute une commande sur Linux (sh) ou Windows (bat)
-def run(String cmd) {
+def runCmd(String cmd) {
     if (isUnix()) { sh cmd } else { bat cmd }
 }
 

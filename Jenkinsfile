@@ -8,6 +8,7 @@
 //     (+ Slack Notification, facultatif)
 //   - Credential "sonar-token" (Secret text) : jeton d'analyse SonarQube
 //   - Maven 3.9+ et JDK 21 sur l'agent
+//   - Quality Gate « TP-SAST » par défaut (échoue si vulnérabilité > 0)
 //   - SonarQube lancé via Docker :
 //       docker run -d --name sonarqube-tp -p 9000:9000 sonarqube:community
 // =============================================================================
@@ -95,9 +96,9 @@ pipeline {
                                              'projectStatus.status')
                     env.VULNS = sonarApi("${env.SONAR_HOST_URL}/api/issues/search?componentKeys=${env.SONAR_PROJECT}&types=VULNERABILITY&ps=1",
                                          'total')
-                    env.HOTSPOTS = sonarApi("${env.SONAR_HOST_URL}/api/hotspots/search?projectKey=${env.SONAR_PROJECT}&ps=1",
-                                            'paging.total')
-                    echo "Quality Gate : ${env.QG_STATUS} — vulnérabilités : ${env.VULNS} — security hotspots : ${env.HOTSPOTS}"
+                    env.ISSUES = sonarApi("${env.SONAR_HOST_URL}/api/issues/search?componentKeys=${env.SONAR_PROJECT}&ps=1",
+                                          'total')
+                    echo "Quality Gate : ${env.QG_STATUS} — vulnérabilités : ${env.VULNS} — problèmes au total : ${env.ISSUES}"
                     echo "Rapport : ${env.SONAR_HOST_URL}/dashboard?id=${env.SONAR_PROJECT}"
 
                     // Le projet est volontairement vulnérable : la gate échoue,
@@ -115,7 +116,7 @@ pipeline {
             archiveArtifacts allowEmptyArchive: true, artifacts: "${env.APP_DIR}/target/*.jar"
             notifySlack(currentBuild.currentResult == 'SUCCESS' ? 'good' : (currentBuild.currentResult == 'UNSTABLE' ? 'warning' : 'danger'),
                         ":shield: *SonarQube* — `${env.JOB_NAME}` #${env.BUILD_NUMBER} : ${currentBuild.currentResult}\n" +
-                        "Quality Gate : *${env.QG_STATUS ?: 'n/a'}* — vulnérabilités : ${env.VULNS ?: '?'} — hotspots : ${env.HOTSPOTS ?: '?'}\n" +
+                        "Quality Gate : *${env.QG_STATUS ?: 'n/a'}* — vulnérabilités : ${env.VULNS ?: '?'} — problèmes : ${env.ISSUES ?: '?'}\n" +
                         "${env.SONAR_HOST_URL}/dashboard?id=${env.SONAR_PROJECT}")
         }
     }

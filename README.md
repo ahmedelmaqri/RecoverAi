@@ -36,6 +36,9 @@ Pipeline Jenkins déclaratif ([`Jenkinsfile`](Jenkinsfile)) qui compile et teste
 ### Build #5 — SUCCESS
 ![Build 5](tp-slack/captures/03-build-5.png)
 
+### Slack — notifications reçues dans `#jenkins-ci`
+![Slack](tp-slack/captures/04-slack-jenkins-ci.png)
+
 ### Console — envoi Slack et `Finished: SUCCESS`
 ![Console](tp-slack/captures/05-console-fin.png)
 

@@ -1,5 +1,6 @@
 """Lot 3.2 — collecte des métriques (cahier §5.4, §6.2, §9)."""
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -21,7 +22,7 @@ from app.integrations.docker import (
     DockerUnavailableError,
     ResourceUsage,
 )
-from app.integrations.docker.client import usage_from_stats
+from app.integrations.docker.client import SdkDockerGateway, usage_from_stats
 from app.modules.monitoring.collector import collect_once, count_log_patterns, purge_old_metrics
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
@@ -162,6 +163,25 @@ def test_stats_failure_is_partial_and_explicit(db_session, lab, gateway):
     assert "stats" in sample.error
     assert sample.cpu_percent is None
     assert sample.state == "running"
+
+
+def test_empty_docker_stats_does_not_interrupt_collection(db_session, lab, gateway, monkeypatch):
+    from requests.exceptions import JSONDecodeError
+
+    # Une recréation entre inspect et stats peut laisser une réponse vide.
+    sdk = SdkDockerGateway()
+    api, db = Mock(), Mock()
+    api.stats.side_effect = JSONDecodeError("Expecting value", "", 0)
+    db.stats.return_value = {"memory_stats": {"usage": 32 * MB, "limit": 256 * MB}}
+    monkeypatch.setattr(sdk, "_get", {"api": api, "db": db}.__getitem__)
+    monkeypatch.setattr(gateway, "container_stats", sdk.container_stats)
+
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert (summary.partial, summary.ok, summary.health_checks) == (1, 1, 1)
+    sample = samples(db_session, lab["api"])[0]
+    assert sample.status == "partial" and "stats" in sample.error
+    assert sample.cpu_percent is None and sample.memory_usage_bytes is None
+    assert samples(db_session, lab["db"])[0].memory_usage_bytes == 32 * MB
 
 
 def test_docker_unavailable_is_recorded_as_error(db_session, lab, gateway):

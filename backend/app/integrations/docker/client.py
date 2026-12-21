@@ -6,6 +6,7 @@ et la collecte ne donnent jamais le droit d'exécuter une action corrective).
 """
 from dataclasses import dataclass, field
 from datetime import datetime
+from json import JSONDecodeError
 from typing import Any, Iterator, Optional, Protocol
 
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
@@ -178,7 +179,7 @@ class SdkDockerGateway:
 
         try:
             return usage_from_stats(self._get(docker_id).stats(stream=False))
-        except DockerException as exc:
+        except (DockerException, JSONDecodeError) as exc:
             raise DockerUnavailableError(f"Lecture des stats impossible : {exc}") from exc
 
     def container_logs(self, docker_id: str, since: datetime) -> str:

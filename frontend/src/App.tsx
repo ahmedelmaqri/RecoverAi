@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { Brand, Icon, type IconName } from "./components/Brand";
+import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { get, post, session, SESSION_EXPIRED, type Approval, type Page, type User } from "./api";
 import { Loading } from "./components/ui";
@@ -47,24 +48,52 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const admin = user.role === "admin";
   const pending = useApi<Page<Approval>>(admin ? "/approvals?status=PENDING&limit=1" : null, 2000);
   const waiting = pending.data?.total ?? 0;
+  const menu = useRef<HTMLDialogElement>(null);
+  const name = user.full_name || user.email;
+  const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  const item = (path: string, icon: IconName, label: string, count = 0) => (
+    <NavLink to={path} onClick={() => menu.current?.close()}>
+      <Icon name={icon} />{label}{count > 0 && <span className="count">{count}</span>}
+    </NavLink>
+  );
+  const navigation = (
+    <nav aria-label="Principal">
+      <h2>Supervision</h2>
+      {item("/", "home", "Vue d’ensemble")}
+      {item("/applications", "layers", "Applications")}
+      {item("/incidents", "incident", "Incidents")}
+      {admin && item("/approbations", "approval", "Approbations", waiting)}
+      <h2>Analyse</h2>
+      {item("/pannes", "lab", "Pannes de test")}
+      {item("/resultats", "chart", "Résultats")}
+      {admin && item("/audit", "audit", "Journal d’audit")}
+    </nav>
+  );
+  const account = (
+    <div className="account">
+      <span className="avatar">{initials}</span>
+      <div><b title={name}>{name}</b><small>{admin ? "Administrateur" : "Opérateur"}</small></div>
+      <button className="icon-btn" aria-label="Se déconnecter" title="Se déconnecter" onClick={onLogout}><Icon name="logout" /></button>
+    </div>
+  );
   return (
-    <>
-      <header className="top">
-        <NavLink to="/" className="brand">RecoverAI</NavLink>
-        <nav aria-label="Principal">
-          <NavLink to="/" end>État</NavLink>
-          <NavLink to="/incidents">Incidents</NavLink>
-          {admin && <NavLink to="/approbations">Approbations{waiting > 0 && <span className="count">{waiting}</span>}</NavLink>}
-          <NavLink to="/applications">Applications</NavLink>
-          <NavLink to="/pannes">Pannes de test</NavLink>
-          <NavLink to="/resultats">Résultats</NavLink>
-          {admin && <NavLink to="/audit">Audit</NavLink>}
-        </nav>
-        <div className="who">
-          <span>{user.full_name || user.email} <span className="muted">{admin ? "Admin" : "Operator"}</span></span>
-          <button className="link" onClick={onLogout}>Se déconnecter</button>
-        </div>
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="sidebar-brand"><NavLink to="/"><Brand /></NavLink></div>
+        {navigation}
+        {account}
+      </aside>
+      <header className="mobile-top">
+        <button className="icon-btn" aria-label="Ouvrir le menu" onClick={() => menu.current?.showModal()}><Icon name="menu" /></button>
+        <Brand />
       </header>
+      <dialog ref={menu} aria-label="Navigation" onClick={e => { if (e.target === menu.current) menu.current.close(); }}>
+        <div className="drawer">
+          <div className="row"><Brand /><button className="icon-btn" aria-label="Fermer le menu" onClick={() => menu.current?.close()}><Icon name="close" /></button></div>
+          {navigation}
+          {account}
+        </div>
+      </dialog>
       <main className="page">
         <Routes>
           <Route path="/" element={<Overview />} />
@@ -78,6 +107,6 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-    </>
+    </div>
   );
 }

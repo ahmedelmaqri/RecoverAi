@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ApiError } from "../api";
+import { Icon, type IconName } from "./Brand";
 import type { Tone } from "../labels";
 
 export function Status({ value }: { value: [string, Tone] | undefined }) {
@@ -31,6 +32,14 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 export function Problem({ error }: { error: ApiError | string | null }) {
   if (!error) return null;
   return <p className="problem" role="alert">{typeof error === "string" ? error : error.message}</p>;
+}
+
+export function EmptyPanel({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) {
+  return <section className="empty empty-panel">
+    <span className="tile-icon"><Icon name={icon} size={24} /></span>
+    <h2>{title}</h2>
+    <p>{children}</p>
+  </section>;
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;

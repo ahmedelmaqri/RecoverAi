@@ -17,7 +17,7 @@ les fenêtres d'une même panne restent du même côté entraînement / test.
 import bisect
 import statistics
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 WINDOW = timedelta(seconds=120)
@@ -102,9 +102,13 @@ class Fault:
 
     @property
     def blocked_until(self) -> datetime:
-        """Fin de la zone exclue du NORMAL : rétablissement + 2 min (ou estimation si la panne a échoué)."""
-        last = self.recovered or self.end or (self.start + timedelta(minutes=10))
-        return last + SETTLE
+        """Fin de la zone exclue du NORMAL : rétablissement + 2 min.
+
+        Une panne jamais clôturée (campagne interrompue) bloque sans limite : rien ne prouve
+        que le service s'est rétabli ensuite.
+        """
+        last = self.recovered or self.end
+        return last + SETTLE if last else datetime.max.replace(tzinfo=timezone.utc)
 
 
 # --- outils numériques -----------------------------------------------------------------
@@ -252,7 +256,10 @@ def build_rows(
         if len(window_api) < MIN_WINDOW_SAMPLES:
             continue
         label, group, fault = labelled
-        window = window_features(window_api, hc.between(start, t), db.between(start, t))
+        window_db = db.between(start, t)
+        if fault is None and any(s.state != "running" for s in window_api + window_db):
+            continue  # conteneur arrêté hors panne injectée (lab éteint) : pas un fonctionnement normal
+        window = window_features(window_api, hc.between(start, t), window_db)
         window["_api_count"] = len(window_api)
         window.update(z_features(window, api.between(start - BASELINE, start), hc.between(start - BASELINE, start)))
         del window["_api_count"]

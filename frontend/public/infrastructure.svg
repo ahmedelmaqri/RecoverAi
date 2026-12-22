@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 920" fill="none">
+  <defs>
+    <linearGradient id="face" x2=".15" y2="1">
+      <stop stop-color="#9deaff" stop-opacity=".55"/><stop offset=".5" stop-color="#3355ef" stop-opacity=".4"/><stop offset="1" stop-color="#75dcff" stop-opacity=".72"/>
+    </linearGradient>
+    <linearGradient id="side">
+      <stop stop-color="#94f6ff"/><stop offset=".02" stop-color="#489afe"/>
+      <stop offset=".46" stop-color="#4c65fc"/><stop offset=".5" stop-color="#99dfff"/>
+      <stop offset=".54" stop-color="#3274fc"/><stop offset=".97" stop-color="#2f42bb"/><stop offset="1" stop-color="#74deff"/>
+    </linearGradient>
+    <linearGradient id="rim"><stop stop-color="#e1ffff"/><stop offset=".3" stop-color="#8be4ff"/><stop offset=".52" stop-color="white"/><stop offset=".86" stop-color="#6597ff"/><stop offset="1" stop-color="#bdffff"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#4cdeff"/><stop offset="1" stop-color="#2795ff" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="96" height="52" patternUnits="userSpaceOnUse"><path d="m0 26 48-26 48 26-48 26z" stroke="#b8dfff" stroke-width=".75" opacity=".16"/><circle cx="48" r="1.6" fill="#c9edff" opacity=".5"/></pattern>
+    <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle r="1" cx="6" cy="6" fill="white" opacity=".4"/></pattern>
+    <filter id="glow" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="8"/></filter>
+    <path id="lid" d="M-202-16-29-110Q0-126 29-110L202-16Q231 0 202 16L29 110Q0 126-29 110L-202 16Q-231 0-202-16Z"/>
+    <g id="plate">
+      <path d="M-216.5 0V25Q-216 34-202 41L-29 135Q0 151 29 135L202 41Q216 34 216.5 25V0Q216 9 202 16L29 110Q0 126-29 110L-202 16Q-216 9-216.5 0Z" fill="url(#side)" stroke="#96ceff" stroke-width="1.5"/>
+      <use href="#lid" fill="#153dce" fill-opacity=".64"/>
+      <use href="#lid" fill="url(#face)" stroke="url(#rim)" stroke-width="2.5"/>
+      <use href="#lid" transform="scale(.92)" stroke="#daf7ff" stroke-opacity=".43"/>
+      <path d="M-177 43l38 21m10 5 9 5" stroke="#b9fcff" stroke-width="4" stroke-linecap="round"/>
+      <path d="M125 70l54-29" stroke="#aff" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 11"/>
+    </g>
+    <g id="node">
+      <circle r="24" fill="url(#halo)"/><circle r="9" stroke="#9ddfff" opacity=".65"/><circle r="4" fill="#e0ffff"/>
+    </g>
+    <g id="traces" stroke="#91dbff" stroke-width="1.3">
+      <path d="M-490 271-328 183v-68L-163 26M-482 3l143 78v-97l-119-65M-455-104l182 99v-123l159-86M-370 328l207-112V84M-48 365V201l-117-63"/>
+      <path d="M-381-320v85l197 107v72M-212-296v100l113 61v65M-112 433V283l-87-47v-64" stroke-dasharray="5 6"/>
+    </g>
+    <g id="pulse" transform="matrix(.86 .46 -.86 .46 0 0)">
+      <path d="M-116 0h54l33-82L20 82 56 0h60" stroke="white" stroke-width="15" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <mask id="edge"><rect width="800" height="920" fill="url(#fade)"/></mask>
+  <linearGradient id="fade" x2="0" y2="1"><stop stop-color="white" offset=".62"/><stop offset=".86"/></linearGradient>
+  <path d="M0 0h800v920H0z" mask="url(#edge)" fill="url(#grid)"/>
+  <g transform="translate(400 436)">
+    <ellipse rx="385" ry="340" fill="url(#halo)" opacity=".5"/>
+    <g opacity=".57"><use href="#traces"/><use href="#traces" transform="scale(-1 1)"/></g>
+    <use href="#node" x="-273" y="-128"/><use href="#node" x="328" y="115"/><use href="#node" x="212" y="-196"/><use href="#node" x="-328" y="183"/><use href="#node" x="-163" y="216"/><use href="#node" x="112" y="283"/>
+    <use href="#lid" y="177" stroke="#99e5ff" stroke-dasharray="4 6" opacity=".8"/>
+    <use href="#plate" y="108"/>
+    <use href="#lid" transform="translate(0 90) scale(.85)" fill="url(#dots)"/>
+    <ellipse cy="76" rx="217" ry="98" fill="url(#halo)"/>
+    <use href="#plate" y="0"/>
+    <use href="#lid" transform="translate(0 -9) scale(.83)" fill="url(#dots)"/>
+    <ellipse cy="-27" rx="193" ry="102" fill="url(#halo)"/>
+    <path d="M-201-97v231M201-97v231M0-202V239" stroke="#b6f2ff" opacity=".54" stroke-dasharray="4 7"/>
+    <g transform="translate(0 -110)">
+      <use href="#plate"/>
+      <use href="#pulse" filter="url(#glow)"/><use href="#pulse"/>
+    </g>
+  </g>
+</svg>

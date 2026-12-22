@@ -179,6 +179,21 @@ pre { margin: 0.5rem 0 0; padding: 0.8rem; background: var(--sheet); border: 1px
   --shadow: 0 2px 4px #1e356604, 0 1px 2px #1e356604;
   --radius: 15px;
 }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --page: #0d1422;
+  --sheet: #151f32;
+  --ink: #edf3ff;
+  --soft: #a5b3cb;
+  --line: #2a374d;
+  --tint: #203259;
+  --act: #94b4ff;
+  --blue: #6c9cff;
+  --purple: #bc94ff;
+  --ok: #57deb6;
+  --bad: #ff948d;
+  --warn: #f7c374;
+}
 h1 { font-weight: 690; letter-spacing: -.036em; overflow-wrap: anywhere; }
 h2 { letter-spacing: -.017em; overflow-wrap: anywhere; }
 a { text-decoration: none; }

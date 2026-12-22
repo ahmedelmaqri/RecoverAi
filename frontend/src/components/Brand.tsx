@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 const paths = {
   terminal: "M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l6 6",
@@ -44,4 +46,15 @@ export function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
 
 export function Brand() {
   return <span className="brand"><img src="/pulse.svg" alt="" width="35" height="35" />Recover<span>AI</span></span>;
+}
+
+export function ThemeButton() {
+  const [dark, setDark] = useState(document.documentElement.dataset.theme === "dark");
+  const label = dark ? "Mode clair" : "Mode sombre";
+  return <button className="theme-button" title={label} aria-label={label} onClick={() => {
+    const theme = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("recoverai.theme", theme);
+    setDark(!dark);
+  }}><Icon name={dark ? "sun" : "moon"} /><span>{label}</span></button>;
 }

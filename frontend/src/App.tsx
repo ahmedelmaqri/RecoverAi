@@ -1,4 +1,4 @@
-import { Brand, Icon, type IconName } from "./components/Brand";
+import { Brand, Icon, ThemeButton, type IconName } from "./components/Brand";
 import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { get, post, session, SESSION_EXPIRED, type Approval, type Page, type User } from "./api";
@@ -81,11 +81,12 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       <aside className="sidebar">
         <div className="sidebar-brand"><NavLink to="/"><Brand /></NavLink></div>
         {navigation}
+        <ThemeButton />
         {account}
       </aside>
       <header className="mobile-top">
         <button className="icon-btn" aria-label="Ouvrir le menu" onClick={() => menu.current?.showModal()}><Icon name="menu" /></button>
-        <Brand />
+        <Brand /><div className="row"><ThemeButton /></div>
       </header>
       <dialog ref={menu} aria-label="Navigation" onClick={e => { if (e.target === menu.current) menu.current.close(); }}>
         <div className="drawer">

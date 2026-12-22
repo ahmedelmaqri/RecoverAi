@@ -1,4 +1,4 @@
-import { Brand, Icon } from "../components/Brand";
+import { Brand, Icon, ThemeButton } from "../components/Brand";
 import { useState, type FormEvent } from "react";
 import { get, post, session, type User } from "../api";
 import { useAction } from "../hooks";
@@ -22,7 +22,7 @@ export function Login({ onLogin, expired }: { onLogin: (user: User) => void; exp
   return (
     <main className="login">
       <div className="login-panel">
-        <header><Brand /></header>
+        <header><Brand /><ThemeButton /></header>
         <form onSubmit={submit}>
           <h1>Connexion</h1>
           <p className="muted">Accédez à votre espace de supervision.</p>

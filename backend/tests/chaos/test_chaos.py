@@ -318,3 +318,37 @@ def test_actuator_refuses_containers_outside_lab(project, allowed):
         with pytest.raises(ChaosForbiddenError):
             actuator.kill("abc")
         assert not container.killed
+
+
+# --- mesure du MTTR (lot 6) ---------------------------------------------------------
+
+
+def test_wait_remediation_keeps_the_fault_until_recovery(db_session, lab):
+    from app.database.models import Incident, RemediationAction, RemediationExecution
+    from app.modules.remediation.evaluate import run as evaluate
+
+    action = RemediationAction(code="start_container", name="n", description="d", risk_level="low", preconditions=[],
+                               timeout_seconds=30, max_attempts=2)
+    db_session.add(action)
+    run = service.create_run(db_session, "api_crash", seed=1, campaign="mttr", wait_remediation=True)
+    clock, actuator = FakeClock(), FakeActuator()
+    original = clock.sleep
+
+    def sleep(seconds):
+        original(seconds)
+        if len(clock.sleeps) == 20:
+            incident = Incident(application_id=lab["api"].application_id, title="t", status="RESOLVED",
+                                severity="critical", detected_at=clock.now(), last_alert_at=clock.now())
+            db_session.add(RemediationExecution(
+                incident=incident, action=action, container=lab["api"], status="SERVICE_RECOVERED", risk_level="low",
+                origin="policy", requested_at=clock.now(), executed_at=clock.now(), recovered_at=clock.now(),
+                finished_at=clock.now(), attempts=1, logs=[]))
+            db_session.commit()
+
+    clock.sleep = sleep
+    service.execute_run(db_session, run.id, actuator, FakeLab(), clock)
+    held = (run.fault_ended_at - run.fault_started_at).total_seconds()
+    assert 3 <= held < service.WAIT_REMEDIATION_SECONDS
+    result = evaluate(db_session, "mttr")["summary"]["CONTAINER_CRASH"]
+    assert (result["faults"], result["recovered"], result["not_recovered"]) == (1, 1, 0)
+    assert result["mttr_mean_seconds"] == pytest.approx(held, abs=0.2)

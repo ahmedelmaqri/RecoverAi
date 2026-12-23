@@ -72,6 +72,22 @@ class Settings(BaseSettings):
     baseline_ready_samples: int = Field(default=240, ge=20)
     incident_grouping_seconds: int = Field(default=120, ge=10)
 
+    # Diagnostic en ligne (lot 6, cahier §5.7)
+    # Modèle produit par app.modules.ml.evaluate. Absent : diagnostic « indéterminé », jamais d'action automatique.
+    diagnosis_model_path: str = "data/models/random_forest.joblib"
+    # La panne doit durer un peu pour être visible dans la fenêtre (même délai qu'à l'entraînement).
+    diagnosis_delay_seconds: int = Field(default=30, ge=0, le=300)
+    # Passé ce délai sans cause sûre, l'incident est confié à un humain.
+    diagnosis_deadline_seconds: int = Field(default=120, ge=30, le=900)
+
+    # Remédiation (lot 6, cahier §5.9, §5.10)
+    remediation_verify_seconds: int = Field(default=60, ge=10, le=600)
+    remediation_verify_poll_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Contrôles réussis d'affilée avant de déclarer le service rétabli.
+    remediation_verify_successes: int = Field(default=3, ge=1, le=10)
+    # Une remédiation confiée au worker mais jamais démarrée est annulée.
+    remediation_stale_seconds: int = Field(default=600, ge=60)
+
 
 @lru_cache
 def get_settings() -> Settings:

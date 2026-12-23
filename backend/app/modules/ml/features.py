@@ -239,6 +239,32 @@ def label_window(window_start: datetime, t: datetime, faults: list[Fault]) -> Op
     return "NORMAL", f"normal-{block}", None
 
 
+def features_at(t: datetime, api: _Series, db: _Series, hc: _Series) -> Optional[dict[str, Optional[float]]]:
+    """Caractéristiques de la fenêtre qui se termine à t (None s'il manque des mesures).
+
+    Même calcul pour l'entraînement (jeu de données) et le diagnostic en ligne.
+    """
+    start = t - WINDOW
+    window_api = api.between(start, t)
+    if len(window_api) < MIN_WINDOW_SAMPLES:
+        return None
+    window = window_features(window_api, hc.between(start, t), db.between(start, t))
+    window["_api_count"] = len(window_api)
+    window.update(z_features(window, api.between(start - BASELINE, start), hc.between(start - BASELINE, start)))
+    del window["_api_count"]
+    return window
+
+
+def latest_features(
+    api_samples: list[Sample], db_samples: list[Sample], checks: list[Check]
+) -> Optional[dict[str, Optional[float]]]:
+    """Caractéristiques à la dernière mesure de l'API (diagnostic d'un incident en cours)."""
+    api = _Series(api_samples)
+    if not api.times:
+        return None
+    return features_at(api.times[-1], api, _Series(db_samples), _Series(checks))
+
+
 def build_rows(
     api_samples: list[Sample],
     db_samples: list[Sample],
@@ -252,17 +278,12 @@ def build_rows(
         labelled = label_window(start, t, faults)
         if labelled is None:
             continue
-        window_api = api.between(start, t)
-        if len(window_api) < MIN_WINDOW_SAMPLES:
+        window = features_at(t, api, db, hc)
+        if window is None:
             continue
         label, group, fault = labelled
-        window_db = db.between(start, t)
-        if fault is None and any(s.state != "running" for s in window_api + window_db):
+        if fault is None and any(s.state != "running" for s in api.between(start, t) + db.between(start, t)):
             continue  # conteneur arrêté hors panne injectée (lab éteint) : pas un fonctionnement normal
-        window = window_features(window_api, hc.between(start, t), window_db)
-        window["_api_count"] = len(window_api)
-        window.update(z_features(window, api.between(start - BASELINE, start), hc.between(start - BASELINE, start)))
-        del window["_api_count"]
         rows.append(
             {
                 "window_end": t.isoformat(),

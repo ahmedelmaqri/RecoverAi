@@ -23,7 +23,11 @@ celery_app.conf.update(
     task_default_expires=settings.collection_interval_seconds,
     worker_prefetch_multiplier=1,
     # Les pannes passent par une file dédiée, consommée par le seul worker de chaos (lot 4.1).
-    task_routes={"recoverai.chaos_*": {"queue": "chaos"}},
+    # Les remédiations aussi (lot 6) : le worker de collecte ne peut modifier aucun conteneur.
+    task_routes={
+        "recoverai.chaos_*": {"queue": "chaos"},
+        "recoverai.remediation_*": {"queue": "remediation"},
+    },
     beat_schedule={
         "collect-metrics": {
             "task": "recoverai.collect_metrics",

@@ -8,6 +8,7 @@ from app.core.permissions import require_admin, require_operator_or_admin
 from app.database import get_db
 from app.database.models import Application, ApplicationStatus, Container, User
 from app.integrations.docker import DockerGateway, DockerUnavailableError, get_docker_gateway
+from app.modules.audit import service as audit
 from app.modules.discovery import service
 from app.modules.discovery.schemas import (
     ApplicationDetailResponse,
@@ -78,10 +79,13 @@ def pending(_: AdminUser, db: DbSession) -> list[ApplicationDetailResponse]:
     summary="Approuver ou rejeter une application découverte",
 )
 def validate(
-    application_id: int, payload: ValidationRequest, _: AdminUser, db: DbSession
+    application_id: int, payload: ValidationRequest, admin: AdminUser, db: DbSession
 ) -> ApplicationDetailResponse:
     application = service.get_application(db, application_id)
-    return _application_detail(service.validate_application(db, application, payload))
+    application = service.validate_application(db, application, payload)
+    audit.record(db, "application.decided", admin, "application", application.id, **payload.model_dump())
+    db.commit()
+    return _application_detail(application)
 
 
 @infrastructure_router.get(
@@ -135,7 +139,16 @@ def list_containers(
     summary="Modifier les autorisations d'un conteneur",
 )
 def update_container(
-    container_id: int, payload: ContainerUpdate, _: AdminUser, db: DbSession
+    container_id: int, payload: ContainerUpdate, admin: AdminUser, db: DbSession
 ) -> ContainerResponse:
     container = service.get_container(db, container_id)
-    return _container_response(service.update_container(db, container, payload))
+    container = service.update_container(db, container, payload)
+    audit.record(
+        db, "container.permissions_changed", admin, "container", container.id,
+        name=container.name,
+        is_monitored=container.is_monitored,
+        is_remediation_allowed=container.is_remediation_allowed,
+        is_chaos_target=container.is_chaos_target,
+    )
+    db.commit()
+    return _container_response(container)

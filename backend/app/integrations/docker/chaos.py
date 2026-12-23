@@ -1,7 +1,7 @@
 """Actions Docker du Chaos Lab : arrêter et redémarrer les conteneurs de laboratoire.
 
-Cette classe est la seule du projet qui modifie un conteneur, et elle ne sert
-qu'au worker de chaos. Elle vérifie avant chaque action que le conteneur
+Cette classe ne sert qu'au worker de chaos (les actions correctives ont la leur :
+remediation.py). Elle vérifie avant chaque action que le conteneur
 appartient au projet Compose de laboratoire (cahier §5.12, règle absolue),
 en plus des contrôles déjà faits en base (is_chaos_target).
 """

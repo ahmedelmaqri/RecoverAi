@@ -20,7 +20,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import ConflictException, ResourceNotFoundException
-from app.database.models import Application, ApplicationStatus, ChaosRun, ChaosScenario, Container, User
+from app.database.models import (
+    Application,
+    ApplicationStatus,
+    ChaosRun,
+    ChaosScenario,
+    Container,
+    Incident,
+    RemediationExecution,
+    User,
+)
 from app.integrations.docker.chaos import ChaosActuator
 from app.modules.chaos import catalog
 from app.modules.chaos.lab_client import LabFaultClient
@@ -28,6 +37,8 @@ from app.modules.chaos.lab_client import LabFaultClient
 logger = logging.getLogger("recoverai.chaos")
 
 ACTIVE_STATUSES = ("pending", "running")
+# Mesure du MTTR : la panne reste en place jusqu'à la remédiation, au plus ce délai.
+WAIT_REMEDIATION_SECONDS = 300.0
 
 
 @dataclass
@@ -136,6 +147,7 @@ def create_run(
     seed: Optional[int] = None,
     requested_by: Optional[User] = None,
     campaign: Optional[str] = None,
+    wait_remediation: bool = False,
 ) -> ChaosRun:
     scenario = get_scenario(db, scenario_code)
     container = resolve_target(db, scenario, container_id)
@@ -145,6 +157,8 @@ def create_run(
 
     seed = seed if seed is not None else random.SystemRandom().randrange(2**31)
     duration, params = catalog.draw_parameters(catalog.SCENARIOS_BY_CODE[scenario.code], seed)
+    if wait_remediation:
+        duration, params = WAIT_REMEDIATION_SECONDS, {**params, "wait_remediation": True}
     run = ChaosRun(
         scenario_id=scenario.id,
         container_id=container.id,
@@ -219,6 +233,31 @@ def _wait_recovery(lab: LabFaultClient, clock: Clock, timeout: float, poll: floa
     return False
 
 
+def _hold(db: Session, run: ChaosRun, clock: Clock, poll: float = 3.0) -> None:
+    """Maintient la panne : durée tirée au hasard, ou jusqu'au rétablissement par RecoverAI."""
+    if not (run.parameters or {}).get("wait_remediation"):
+        clock.sleep(run.duration_seconds)
+        return
+    waited = 0.0
+    while waited < run.duration_seconds:
+        clock.sleep(poll)
+        waited += poll
+        recovered = db.execute(
+            select(RemediationExecution.id)
+            .join(RemediationExecution.incident)
+            .where(
+                Incident.application_id == run.container.application_id,
+                RemediationExecution.status == "SERVICE_RECOVERED",
+                RemediationExecution.recovered_at >= run.fault_started_at,
+            )
+            .limit(1)
+        ).first()
+        db.rollback()  # termine la transaction de lecture : la suivante voit les nouvelles données
+        if recovered:
+            logger.info("Chaos : exécution %s rétablie par RecoverAI.", run.id)
+            return
+
+
 def execute_run(
     db: Session,
     run_id: int,
@@ -241,7 +280,7 @@ def execute_run(
         db.commit()
         _inject(run, actuator, lab)
         logger.info("Chaos : panne %s injectée (exécution %s).", run.scenario.code, run.id)
-        clock.sleep(run.duration_seconds)
+        _hold(db, run, clock)
     except Exception as exc:  # noqa: BLE001 - la restauration doit toujours avoir lieu
         errors.append(f"{type(exc).__name__}: {exc}")
         logger.exception("Chaos : échec de l'exécution %s.", run.id)
@@ -299,6 +338,7 @@ def run_campaign(
     lab: LabFaultClient,
     clock: Optional[Clock] = None,
     initial_baseline_seconds: float = 0.0,
+    wait_remediation: bool = False,
 ) -> list[ChaosRun]:
     """Enchaîne les pannes ; les pauses entre elles fournissent le fonctionnement normal sous charge."""
     clock = clock or Clock()
@@ -308,7 +348,7 @@ def run_campaign(
     runs = []
     for index, (code, run_seed, cooldown) in enumerate(plan.steps, start=1):
         logger.info("Campagne %s : panne %s/%s (%s).", plan.name, index, len(plan.steps), code)
-        run = create_run(db, code, seed=run_seed, campaign=plan.name)
+        run = create_run(db, code, seed=run_seed, campaign=plan.name, wait_remediation=wait_remediation)
         runs.append(execute_run(db, run.id, actuator, lab, clock))
         clock.sleep(cooldown)
     return runs

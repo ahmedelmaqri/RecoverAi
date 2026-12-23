@@ -14,6 +14,7 @@ from app.core.pagination import Page, PaginationParams
 from app.core.permissions import require_admin, require_operator_or_admin
 from app.database import get_db
 from app.database.models import ChaosRun, ChaosScenario, User
+from app.modules.audit import service as audit
 from app.modules.chaos import service
 from app.modules.chaos.schemas import RunCreate, RunResponse, ScenarioResponse
 
@@ -76,6 +77,8 @@ def create_run(
     run = service.create_run(
         db, payload.scenario_code, container_id=payload.container_id, seed=payload.seed, requested_by=admin
     )
+    audit.record(db, "chaos.run_requested", admin, "chaos_run", run.id, scenario=payload.scenario_code)
+    db.commit()
     dispatch(run.id)
     return run_response(run)
 

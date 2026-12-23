@@ -6,6 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.database.models import (
     Alert,
     Application,
@@ -143,10 +144,12 @@ def test_db_down_creates_one_incident_with_grouped_alerts(db_session: Session, l
     _collect(db_session, db, t, {"state": "exited", "exit_code": 0})
     _collect(db_session, api, t, {"log_error_count": 40},
              {"success": False, "status_code": 503, "dependencies": {"lab-db": "down"}})
-    t += STEP
-    _collect(db_session, db, t, {"state": "exited", "exit_code": 0})
-    summary = _collect(db_session, api, t, {"log_error_count": 45},
-                       {"success": False, "status_code": 503, "dependencies": {"lab-db": "down"}})
+    # Le z-score se déclenche à la m-ième mesure anormale consécutive.
+    for _ in range(get_settings().zscore_m - 1):
+        t += STEP
+        _collect(db_session, db, t, {"state": "exited", "exit_code": 0})
+        summary = _collect(db_session, api, t, {"log_error_count": 45},
+                           {"success": False, "status_code": 503, "dependencies": {"lab-db": "down"}})
 
     alerts = db_session.query(Alert).order_by(Alert.id).all()
     codes = {a.code for a in alerts}
@@ -158,8 +161,8 @@ def test_db_down_creates_one_incident_with_grouped_alerts(db_session: Session, l
     assert incident.status == lifecycle.DETECTED and incident.severity == "critical"
     assert {a.incident_id for a in alerts} == {incident.id}
     z_alert = next(a for a in alerts if a.detector == "zscore")
-    assert z_alert.zscore > 3 and z_alert.low_confidence is True
-    assert z_alert.evidence["m"] == 2
+    assert z_alert.zscore > get_settings().zscore_k and z_alert.low_confidence is True
+    assert z_alert.evidence["m"] == get_settings().zscore_m == 3
 
 
 def test_same_sample_is_never_examined_twice(db_session: Session, lab):

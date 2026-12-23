@@ -2,7 +2,7 @@
 
 Aucun scénario n'est saisi librement : seuls ceux-ci existent. Chacun précise sa
 cible, sa classe de cause (l'étiquette), ses bornes de durée et d'intensité, et
-sa procédure d'arrêt garantie (voir runner.restore_lab).
+sa procédure d'arrêt garantie (voir service.restore_lab).
 """
 import random
 from dataclasses import dataclass, field

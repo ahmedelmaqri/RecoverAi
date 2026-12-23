@@ -2,9 +2,13 @@
 
     docker compose exec backend python -m app.modules.ml.dataset --out data/dataset.csv
 
-Produit `dataset.csv` (une ligne par fenêtre de 2 min) et `dataset.meta.json`
-(date, version du code, graines des campagnes, effectifs par classe, contrôle des
-minimums du cahier : 15 pannes par classe et 6 h de fonctionnement normal).
+Produit :
+- `dataset.csv` : une ligne par fenêtre de 2 min (diagnostic) ;
+- `dataset.samples.csv`, `dataset.checks.csv` : la série brute des mesures du lab,
+  pour rejouer la détection hors ligne (évaluation H1, par événement) ;
+- `dataset.faults.csv` : les pannes injectées (vérité terrain) ;
+- `dataset.meta.json` : date, version du code, graines, effectifs par classe et
+  contrôle des minimums du cahier (15 pannes par classe, 6 h de fonctionnement normal).
 """
 import argparse
 import csv
@@ -110,6 +114,79 @@ def _git_commit() -> str:
         return "unknown"
 
 
+SAMPLE_COLUMNS = [
+    "container", "t", "status", "state", "health", "restart_count", "exit_code", "oom_killed",
+    "cpu_percent", "memory_percent", "log_error_count", "log_exception_count",
+    "log_connection_refused_count", "log_timeout_count",
+]
+CHECK_COLUMNS = ["t", "url", "success", "status_code", "latency_ms", "dependencies", "error"]
+FAULT_COLUMNS = ["run_id", "label", "scenario_code", "start", "end", "recovered", "completed", "seed", "campaign"]
+
+
+def _write_csv(path: Path, columns: list[str], rows) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def sibling(csv_path: Path, suffix: str) -> Path:
+    """dataset.csv → dataset<suffix> (ex. dataset.faults.csv), même si le nom contient des points."""
+    name = csv_path.name[:-4] if csv_path.name.endswith(".csv") else csv_path.name
+    return csv_path.parent / f"{name}{suffix}"
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    return _utc(value).isoformat() if value else None
+
+
+def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
+    """Série brute de lab-api / lab-db et pannes, pour rejouer les détecteurs hors ligne."""
+    application_id = runs[0].container.application_id
+    containers = {
+        c.id: c.service_name
+        for c in db.execute(select(Container).where(Container.application_id == application_id)).scalars()
+        if c.service_name in (catalog.API_SERVICE, catalog.DB_SERVICE)
+    }
+    samples = db.execute(
+        select(MetricSample).where(MetricSample.container_id.in_(containers)).order_by(MetricSample.collected_at)
+    ).scalars()
+    _write_csv(
+        sibling(csv_path, ".samples.csv"),
+        SAMPLE_COLUMNS,
+        (
+            {"container": containers[s.container_id], "t": _iso(s.collected_at),
+             **{c: getattr(s, c) for c in SAMPLE_COLUMNS[2:]}}
+            for s in samples
+        ),
+    )
+    api_id = next(i for i, name in containers.items() if name == catalog.API_SERVICE)
+    checks = db.execute(
+        select(HealthCheckResult).where(HealthCheckResult.container_id == api_id).order_by(HealthCheckResult.checked_at)
+    ).scalars()
+    _write_csv(
+        sibling(csv_path, ".checks.csv"),
+        CHECK_COLUMNS,
+        (
+            {"t": _iso(c.checked_at), "url": c.url, "success": c.success, "status_code": c.status_code,
+             "latency_ms": c.latency_ms, "dependencies": json.dumps(c.dependencies) if c.dependencies else "",
+             "error": c.error}
+            for c in checks
+        ),
+    )
+    _write_csv(
+        sibling(csv_path, ".faults.csv"),
+        FAULT_COLUMNS,
+        (
+            {"run_id": r.id, "label": r.label, "scenario_code": r.scenario.code, "start": _iso(r.fault_started_at),
+             "end": _iso(r.fault_ended_at), "recovered": _iso(r.recovered_at),
+             "completed": r.status == "completed", "seed": r.seed, "campaign": r.campaign}
+            for r in runs
+            if r.fault_started_at is not None
+        ),
+    )
+
+
 def summarize(rows: list[dict], runs: list[ChaosRun]) -> dict:
     interval = get_settings().collection_interval_seconds
     completed = [r for r in runs if r.status == "completed"]
@@ -141,6 +218,7 @@ def export(db: Session, out: Path) -> dict:
         writer = csv.DictWriter(handle, fieldnames=F.COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
+    export_raw(db, out, runs)
     settings = get_settings()
     meta = {
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -154,7 +232,7 @@ def export(db: Session, out: Path) -> dict:
         "features": F.FEATURES,
         **summarize(rows, runs),
     }
-    out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    sibling(out, ".meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     return meta
 
 

@@ -17,7 +17,7 @@ les fenêtres d'une même panne restent du même côté entraînement / test.
 import bisect
 import statistics
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 WINDOW = timedelta(seconds=120)
@@ -102,9 +102,13 @@ class Fault:
 
     @property
     def blocked_until(self) -> datetime:
-        """Fin de la zone exclue du NORMAL : rétablissement + 2 min (ou estimation si la panne a échoué)."""
-        last = self.recovered or self.end or (self.start + timedelta(minutes=10))
-        return last + SETTLE
+        """Fin de la zone exclue du NORMAL : rétablissement + 2 min.
+
+        Une panne jamais clôturée (campagne interrompue) bloque sans limite : rien ne prouve
+        que le service s'est rétabli ensuite.
+        """
+        last = self.recovered or self.end
+        return last + SETTLE if last else datetime.max.replace(tzinfo=timezone.utc)
 
 
 # --- outils numériques -----------------------------------------------------------------
@@ -143,14 +147,22 @@ def _slope_per_minute(points: list[tuple[datetime, float]]) -> Optional[float]:
     return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom, 4)
 
 
+def robust_stats(baseline: list[float], mad_floor: float) -> tuple[float, float]:
+    """Médiane et MAD de la baseline (MAD bornée par un plancher)."""
+    median = statistics.median(baseline)
+    return median, max(statistics.median(abs(x - median) for x in baseline), mad_floor)
+
+
+def z_from_stats(value: float, median: float, mad: float) -> float:
+    z = 0.6745 * (value - median) / mad
+    return round(max(-Z_CLIP, min(Z_CLIP, z)), 4)
+
+
 def robust_z(value: Optional[float], baseline: list[float], mad_floor: float) -> Optional[float]:
     """z_r = 0,6745 × (x − médiane) / MAD (cahier §5.5), MAD bornée par un plancher, |z| ≤ 50."""
     if value is None or len(baseline) < MIN_BASELINE_SAMPLES:
         return None
-    median = statistics.median(baseline)
-    mad = max(statistics.median(abs(x - median) for x in baseline), mad_floor)
-    z = 0.6745 * (value - median) / mad
-    return round(max(-Z_CLIP, min(Z_CLIP, z)), 4)
+    return z_from_stats(value, *robust_stats(baseline, mad_floor))
 
 
 class _Series:
@@ -244,7 +256,10 @@ def build_rows(
         if len(window_api) < MIN_WINDOW_SAMPLES:
             continue
         label, group, fault = labelled
-        window = window_features(window_api, hc.between(start, t), db.between(start, t))
+        window_db = db.between(start, t)
+        if fault is None and any(s.state != "running" for s in window_api + window_db):
+            continue  # conteneur arrêté hors panne injectée (lab éteint) : pas un fonctionnement normal
+        window = window_features(window_api, hc.between(start, t), window_db)
         window["_api_count"] = len(window_api)
         window.update(z_features(window, api.between(start - BASELINE, start), hc.between(start - BASELINE, start)))
         del window["_api_count"]

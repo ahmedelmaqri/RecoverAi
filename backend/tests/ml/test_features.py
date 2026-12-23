@@ -106,3 +106,18 @@ def test_memory_slope_and_cpu_spike():
 def test_columns_are_stable():
     assert F.COLUMNS[:5] == ["window_end", "label", "group", "run_id", "scenario_code"]
     assert len(F.FEATURES) == len(set(F.FEATURES))
+
+
+def test_interrupted_fault_blocks_all_later_normal_windows():
+    """Campagne coupée (PC éteint) : la panne n'a ni fin ni rétablissement, la suite n'est pas du NORMAL."""
+    api, db, checks, fault = _timeline()
+    interrupted = F.Fault(**{**fault.__dict__, "end": None, "recovered": None, "completed": False})
+    rows = F.build_rows(api, db, checks, [interrupted])
+    assert rows
+    assert all(datetime.fromisoformat(r["window_end"]) <= fault.start for r in rows)
+
+
+def test_stopped_container_outside_any_fault_is_not_normal():
+    api, db, checks, fault = _timeline()
+    rows = F.build_rows(api, db, checks, [])
+    assert rows and all(r["api_running_ratio"] == 1.0 for r in rows)

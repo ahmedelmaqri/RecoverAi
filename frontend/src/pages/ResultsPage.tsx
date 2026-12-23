@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { DetectionScore, DiagnosisScore, Results } from "../api";
-import { Empty, Loading, PageHead, Problem, Section } from "../components/ui";
+import { EmptyPanel, Loading, PageHead, Problem, Section } from "../components/ui";
 import { useApi } from "../hooks";
 import { cause, date, number, score } from "../labels";
 
@@ -13,7 +13,7 @@ export function ResultsPage() {
   return (
     <>
       <PageHead title="Résultats mesurés" />
-      {!e && !r && <Empty>Aucun résultat. Lancez les scripts d'évaluation pour remplir cette page.</Empty>}
+      {!e && !r && <EmptyPanel icon="chart" title="Aucun résultat disponible">Les scores de détection, les diagnostics et les délais de rétablissement apparaîtront après la première évaluation.</EmptyPanel>}
       {e && (
         <>
           <p className="lead">Évalué le {date(e.evaluated_at)} sur des pannes que le modèle n'a jamais vues.</p>

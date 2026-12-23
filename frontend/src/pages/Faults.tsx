@@ -33,16 +33,16 @@ export function Faults() {
       <Section title="Pannes provoquées">
         {!runs.data ? <Loading /> : runs.data.items.length === 0 ? <Empty>Aucune panne provoquée.</Empty> : (
           <div className="scroll">
-            <table>
+            <table className="responsive">
               <thead><tr><th>Panne</th><th>Conteneur</th><th>État</th><th>Début</th><th className="num">Durée</th></tr></thead>
               <tbody>
                 {runs.data.items.map((r) => (
                   <tr key={r.id}>
                     <td>{cause(r.label)}</td>
-                    <td>{r.container_name}</td>
-                    <td><Status value={RUN_STATUS[r.status]} /></td>
-                    <td className="nowrap">{date(r.fault_started_at ?? r.created_at)}</td>
-                    <td className="num nowrap">{r.fault_started_at && r.fault_ended_at ? duration((Date.parse(r.fault_ended_at) - Date.parse(r.fault_started_at)) / 1000) : "—"}</td>
+                    <td data-label="Conteneur">{r.container_name}</td>
+                    <td data-label="État"><Status value={RUN_STATUS[r.status]} /></td>
+                    <td data-label="Début" className="nowrap">{date(r.fault_started_at ?? r.created_at)}</td>
+                    <td data-label="Durée" className="num nowrap">{r.fault_started_at && r.fault_ended_at ? duration((Date.parse(r.fault_ended_at) - Date.parse(r.fault_started_at)) / 1000) : "—"}</td>
                   </tr>
                 ))}
               </tbody>

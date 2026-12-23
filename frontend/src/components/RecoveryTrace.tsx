@@ -37,7 +37,7 @@ export function RecoveryTrace({ phases, cause, service, containers, metrics, fro
   const [width, setWidth] = useState(900);
   const [hover, setHover] = useState<number | null>(null);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(320, entry.contentRect.width)));
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(200, entry.contentRect.width)));
     if (box.current) observer.observe(box.current);
     return () => observer.disconnect();
   }, []);

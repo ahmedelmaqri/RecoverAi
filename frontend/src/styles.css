@@ -368,6 +368,25 @@ body:has(dialog[open]) { overflow: hidden; }
   .page-head h1 { font-size: 1.56rem; }
 }
 
+/* Sur téléphone, conserver les en-têtes pour les lecteurs d’écran et répéter
+   le libellé devant chaque valeur pour éviter le défilement horizontal. */
+@media (max-width: 780px) {
+  .responsive, .responsive tbody { display: block; }
+  .responsive thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .responsive tbody tr { display: grid; grid-template-columns: minmax(0,1fr); gap: .5rem; padding: 1rem 0; }
+  .responsive tbody tr:hover { background: none; }
+  .responsive tbody tr:first-child { padding-top: .15rem; }
+  .responsive tbody tr:last-child { padding-bottom: .15rem; }
+  .page > .scroll .responsive tr { padding: 1rem; }
+  .page .scroll .responsive tr td { display: block; padding: 0; overflow-wrap: anywhere; white-space: normal; }
+  .responsive td:first-child { font-weight: 610; padding-bottom: .25rem; }
+  .responsive .container-name { white-space: normal; }
+  .page .scroll .responsive tr td[data-label] { text-align: right; }
+  .responsive td[data-label]::before { content: attr(data-label); float: left; color: var(--soft); font-size: .87rem; margin-right: .65rem; }
+  .responsive input[type=checkbox] { height: 1.35rem; width: 1.35rem; margin: 0; vertical-align: middle; }
+  .responsive td[data-label]:has(input)::before { line-height: 1.35rem; }
+}
+
 .page > .empty-panel { padding: 4.5rem 1.4rem; }
 .empty-panel .tile-icon { margin: 0 auto 1.2rem; }
 .empty-panel h2 { color: var(--ink); }

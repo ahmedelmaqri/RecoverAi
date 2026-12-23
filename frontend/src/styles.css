@@ -303,14 +303,47 @@ body:has(dialog[open]) { overflow: hidden; }
 .login-art h2 { font-size: clamp(1.45rem, 2vw, 2.1rem); letter-spacing: -.035em; }
 .login-art p { max-width: 400px; color: #d2e2ff; margin: .6rem auto 0; font-size: 1.04rem; }
 
-/* Phrase d'état : la première chose lue */
-.headline { padding: 1.5rem 0 1.4rem 1.4rem; border-left: 8px solid var(--idle-fill); }
-.headline h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); font-stretch: 108%; }
-.headline p { margin-top: 0.5rem; color: var(--soft); }
-.headline.ok { border-color: var(--ok-fill); }
-.headline.warn { border-color: var(--warn-fill); }
-.headline.bad { border-color: var(--bad-fill); }
-.headline a { display: inline-block; margin-top: 0.5rem; }
+/* Vue d’ensemble */
+.headline > .row:first-child { gap: 1rem; }
+.refresh { border: 1px solid var(--line); background: var(--sheet); margin-left: .4rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh:disabled svg { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+}
+.notice { display: flex; align-items: center; gap: 1rem; padding: .85rem 1rem; margin-bottom: 1rem; border-radius: 10px; background: var(--tint); overflow-wrap: anywhere; }
+p.notice { background: color-mix(in srgb, var(--warn-fill) 14%, var(--sheet)); color: var(--warn); }
+.statistics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15rem; }
+.statistics > * { padding: 1.38rem 1.2rem; display: flex; align-items: center; gap: .95rem; color: var(--soft); font-size: .9rem; font-weight: 500; }
+.statistics a:hover { text-decoration: none; border-color: var(--busy-fill); }
+.statistics strong { display: block; font-size: 1.85rem; font-weight: 660; line-height: 1.1; margin-top: .32rem; color: var(--ink); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.statistics small, figure small { font-size: 1rem; color: var(--soft); font-weight: 500; letter-spacing: 0; }
+.tile-icon { color: var(--blue); display: grid; place-items: center; background: color-mix(in srgb, currentColor 10%, var(--sheet)); width: 45px; height: 45px; border-radius: 13px; flex: none; }
+.green { color: #0aa482; }
+.amber { color: #ec9218; }
+.purple { color: var(--purple); }
+.container-name { display: inline-flex; gap: .55rem; align-items: center; font-weight: 560; white-space: nowrap; }
+.container-name svg { color: var(--soft); }
+#containers { scroll-margin: 1rem; }
+.resources { padding: 0; }
+.resources .section-head { border-bottom: 1px solid var(--line); padding: 1.05rem 1.5rem; margin: 0; }
+.resources select { font-size: .88rem; font-weight: 520; max-width: min(100%, 260px); text-overflow: ellipsis; padding: .48rem .75rem; }
+.resources > :is(.empty,.problem) { margin: 1.5rem; }
+.plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1.45rem 0 1.6rem; }
+figure { margin: 0; padding: 0 1.9rem 0 1.5rem; --series: var(--blue); font-variant-numeric: tabular-nums; }
+figure + figure { --series: var(--purple); border-left: 1px solid var(--line); }
+figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+figcaption span { color: var(--soft); font-size: .94rem; display: flex; align-items: center; gap: .5rem; }
+figcaption span::before { content: ""; width: .64rem; height: .64rem; border-radius: 50%; background: var(--series); }
+figcaption strong { font-size: 1.32rem; letter-spacing: -.025em; line-height: 1.2; }
+figcaption time { font-size: .82rem; color: var(--soft); margin-left: auto; }
+.plot { height: clamp(135px, 17vh, 204px); position: relative; margin: 1.7rem .5rem 1.8rem 3.4rem; color: var(--series); cursor: crosshair; user-select: none; touch-action: pan-y; }
+.plot svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
+.gridline { position: absolute; width: 100%; border-top: 1px dashed var(--line); }
+.gridline span { position: absolute; right: calc(100% + .7rem); transform: translateY(-50%); white-space: nowrap; }
+.times, .gridline span { color: var(--soft); font-size: .76rem; }
+.times { position: absolute; top: calc(100% + .8rem); display: flex; justify-content: space-between; left: -.85rem; right: -.85rem; }
+.plot i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; border: 2px solid var(--sheet); position: absolute; transform: translate(-50%,-50%); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent); }
+.cursor { position: absolute; height: 100%; border-left: 1px dashed var(--soft); }
 
 @media (min-width: 961px) and (max-width: 1170px) {
   .shell { --sidebar: 210px; }

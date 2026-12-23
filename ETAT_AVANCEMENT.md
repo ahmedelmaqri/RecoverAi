@@ -1,6 +1,6 @@
 # État d'avancement — RecoverAI
 
-_Dernière mise à jour : 15 décembre 2026 — branche `feature/lot-4.1-chaos-lab`. Référence : cahier des charges v2.1 (PFA)._
+_Dernière mise à jour : 23 décembre 2026 — branche `feature/lot-5.2-random-forest`. Référence : cahier des charges v2.1 (PFA)._
 
 Les lots **1.1 à 1.4, 2.1, 2.2, 3.1 (application de laboratoire `recoverai-lab`, PR #8) et 3.2 (collecte des métriques avec Celery, PR #9)** sont fusionnés dans `develop`. Le **lot 3.2** ajoute un worker et un ordonnanceur Celery Beat (broker Redis) dans `docker-compose.yml`, qui partagent la configuration de l'API. Celery Beat lance la collecte toutes les 15 s (réglable de 5 à 60 s), la découverte toutes les 5 min et la purge de rétention toutes les 24 h. Seuls les conteneurs surveillés d'applications validées sont collectés. Pour chacun, la collecte lit via l'API Docker, toujours en lecture seule : l'état, la santé, les redémarrages, le code de sortie, `OOMKilled`, le CPU %, la mémoire (en % de la limite) et les compteurs de motifs `ERROR`, `Exception`, `connection refused` et `timeout` dans les logs depuis la collecte précédente. Si le conteneur porte le label `recoverai.healthcheck.url` (posé sur `lab-api`), elle fait aussi un health check HTTP : succès, code, latence et dépendances déclarées, par exemple `lab-db: down`. Une source en échec est enregistrée explicitement (statut `partial` ou `error`, avec le message) et la valeur manquante reste NULL, jamais 0. Les tables `metric_samples` et `health_check_results` (migration `d4e6a8b02c35`) sont indexées sur (conteneur, instant) et purgées après 7 jours. L'API expose `GET /api/v1/monitoring/overview` et `GET /api/v1/monitoring/containers/{id}/metrics` pour l'Admin et l'Operator. Les 105 tests backend passent, et la collecte a été vérifiée sur le lab réel avec le worker et Beat dans Docker. Le **lot 4.1 (Chaos Lab)** ajoute un catalogue fermé de 5 scénarios, un par classe de cause :
 - `api_crash` (CONTAINER_CRASH) ;
@@ -23,4 +23,27 @@ Les 143 tests backend passent. Une panne et une campagne pilote ont été vérif
 
 Attention : les métriques sont purgées après 7 jours. Il faut exporter le jeu de données avant.
 
-Prochaine étape : **campagne complète** (15 pannes par classe et 6 h de normal, environ 10 h), puis le **lot 4.2** (règles, z-score, alertes et incidents).
+## Lot 4.2 — Détection, alertes et incidents
+
+Juste après chaque collecte, des règles et un z-score robuste examinent la dernière mesure de chaque conteneur surveillé. Les alertes d'une même application espacées de moins de 2 min sont regroupées en un seul incident (migration `f6a8c0d24e57`). Les réglages k = 6 et m = 3 viennent du jeu de validation.
+
+Vérifié en direct sur le lab :
+- avec les valeurs de départ (k = 3, m = 2) : 53 pannes sur 53 ont déclenché une alerte, dont 51 avec un seul incident ; 24 incidents ont été ouverts hors panne ;
+- avec k = 6, m = 3 : 3 pannes sur 3 (CPU, base arrêtée, erreurs 5xx), un incident chacune. Une fausse alerte de mémoire est apparue juste après le démarrage du lab.
+
+## Lots 5.1 et 5.2 — Jeu de données, Random Forest et évaluation
+
+Campagne du 15 au 22 décembre 2026 : 81 pannes (16 ou 17 par classe), 6,54 h de fonctionnement normal, 2 060 fenêtres. Les deux minimums du cahier sont atteints. Les fichiers restent locaux (`backend/data/`, non versionné).
+
+Résultats sur le jeu de test figé (25 pannes, 2,92 h de normal), produits par `python -m app.modules.ml.evaluate` :
+
+| Mesure | Référence B1 | RecoverAI | Hypothèse |
+|---|---|---|---|
+| Détection, F1 par panne | 0,684 (0 fausse alerte) | 0,893 (6 fausses alertes) | H1 **non atteinte** : plus de fausses alertes |
+| Diagnostic, macro-F1 | 0,986 | 1,000 | H2 **atteinte** (≥ 0,75) |
+
+Le score de diagnostic est à lire avec prudence : les cinq pannes sont très distinctes, sur une seule application et une seule machine. Le diagnostic n'est pas encore branché sur les incidents en direct.
+
+Les 175 tests backend passent.
+
+Prochaine étape : diagnostic automatique des incidents, puis **lot 6** (approbations, remédiation, vérification, MTTR).

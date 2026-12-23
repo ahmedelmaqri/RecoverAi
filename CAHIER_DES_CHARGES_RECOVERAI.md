@@ -543,9 +543,9 @@ Chaque lot est limité, testé, puis validé avant le suivant. ✅ = réalisé.
 | S1 ✅ | 1.1 Base technique · 1.2 Modèles et migration · 1.3 Auth et rôles · 1.4 Stabilisation | La stack démarre, l'Admin se connecte, 40 tests passent |
 | S2 ✅ | 2.1 Utilisateurs et environnements · 2.2 Découverte Docker et validation Admin | Le lab est découvert puis validé via l'API |
 | S3 ✅ | 3.1 Application de lab et générateur de charge · 3.2 Collecte Celery | Les métriques du lab sont collectées |
-| S4 | 4.1 Chaos Lab (5 scénarios) · 4.2 Règles, z-score, alertes et incidents | Une panne injectée crée un incident automatiquement |
-| S5 | 5.1 Caractéristiques et export CSV · campagnes de chaos automatiques · 5.2 Random Forest et script d'évaluation | Premiers F1 et matrice de confusion réels |
-| S6 | 6.1 Recommandations, approbations, remédiation · 6.2 Vérification du rétablissement et audit | Le scénario complet fonctionne via l'API, MTTR mesuré |
+| S4 ✅ | 4.1 Chaos Lab (5 scénarios) · 4.2 Règles, z-score, alertes et incidents | Une panne injectée crée un incident automatiquement |
+| S5 ✅ | 5.1 Caractéristiques et export CSV · campagnes de chaos automatiques · 5.2 Random Forest et script d'évaluation | Premiers F1 et matrice de confusion réels |
+| S6 ✅ | 6.1 Recommandations, approbations, remédiation · 6.2 Vérification du rétablissement et audit | Le scénario complet fonctionne via l'API, MTTR mesuré |
 | S7 | 7.1 Frontend : dashboard, incidents, approbations, résultats | Démonstration complète dans l'interface |
 | S8 | Campagne finale, corrections, rapport de PFA, slides, vidéo de secours, répétition | Livrables finaux |
 

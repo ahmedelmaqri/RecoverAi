@@ -94,3 +94,7 @@ class IncidentEvent(Base):
 
     incident: Mapped[Incident] = relationship(back_populates="events")
     user: Mapped[Optional["User"]] = relationship()
+
+    @property
+    def user_name(self) -> Optional[str]:
+        return (self.user.full_name or self.user.email) if self.user else None

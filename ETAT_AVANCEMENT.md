@@ -1,6 +1,6 @@
 # État d'avancement — RecoverAI
 
-_Dernière mise à jour : 23 décembre 2026 — branche `feature/lot-6-remediation`. Référence : cahier des charges v2.1 (PFA)._
+_Dernière mise à jour : 23 décembre 2026 — branche `feature/lot-7-frontend`. Référence : cahier des charges v2.1 (PFA)._
 
 Les lots **1.1 à 1.4, 2.1, 2.2, 3.1 (application de laboratoire `recoverai-lab`, PR #8) et 3.2 (collecte des métriques avec Celery, PR #9)** sont fusionnés dans `develop`. Le **lot 3.2** ajoute un worker et un ordonnanceur Celery Beat (broker Redis) dans `docker-compose.yml`, qui partagent la configuration de l'API. Celery Beat lance la collecte toutes les 15 s (réglable de 5 à 60 s), la découverte toutes les 5 min et la purge de rétention toutes les 24 h. Seuls les conteneurs surveillés d'applications validées sont collectés. Pour chacun, la collecte lit via l'API Docker, toujours en lecture seule : l'état, la santé, les redémarrages, le code de sortie, `OOMKilled`, le CPU %, la mémoire (en % de la limite) et les compteurs de motifs `ERROR`, `Exception`, `connection refused` et `timeout` dans les logs depuis la collecte précédente. Si le conteneur porte le label `recoverai.healthcheck.url` (posé sur `lab-api`), elle fait aussi un health check HTTP : succès, code, latence et dépendances déclarées, par exemple `lab-db: down`. Une source en échec est enregistrée explicitement (statut `partial` ou `error`, avec le message) et la valeur manquante reste NULL, jamais 0. Les tables `metric_samples` et `health_check_results` (migration `d4e6a8b02c35`) sont indexées sur (conteneur, instant) et purgées après 7 jours. L'API expose `GET /api/v1/monitoring/overview` et `GET /api/v1/monitoring/containers/{id}/metrics` pour l'Admin et l'Operator. Les 105 tests backend passent, et la collecte a été vérifiée sur le lab réel avec le worker et Beat dans Docker. Le **lot 4.1 (Chaos Lab)** ajoute un catalogue fermé de 5 scénarios, un par classe de cause :
 - `api_crash` (CONTAINER_CRASH) ;
@@ -75,6 +75,27 @@ Le scénario en production a aussi été vérifié : base arrêtée, approbation
 
 **Mise en route** : reconstruire les images (`docker compose up -d --build`, scikit-learn est requis) et placer le modèle dans `backend/data/models/random_forest.joblib`. Sans modèle, aucune action n'est proposée automatiquement. L'environnement d'une application ne peut pas encore être changé après sa validation.
 
-Les 257 tests backend passent.
+## Lot 7.1 — Interface web
 
-Prochaine étape : **lot 7** (interface React), puis la campagne B0 pour H3.
+L'interface React est en place, en thème clair, sur `http://localhost:5173`. Elle n'utilise aucun service en ligne : la police est incluse et les graphiques sont dessinés en SVG.
+
+| Page | Contenu | Accès |
+|---|---|---|
+| État | Situation générale, incidents en cours, conteneurs, dernières réparations | Tous |
+| Incidents | Liste, puis détail : courbe de la panne, diagnostic et preuves, réparation, contrôles, journal | Tous |
+| Approbations | Demandes en attente, approuver ou refuser avec un motif | Admin |
+| Applications | Recherche Docker, validation, autorisations par conteneur | Admin modifie, Operator consulte |
+| Pannes de test | Les 5 scénarios du Chaos Lab | Admin lance, Operator consulte |
+| Résultats | Détection, matrice de confusion, MTTD, MTTR, comparaison avec B1 | Tous |
+| Audit | Journal complet, filtrable | Admin |
+
+La page Résultats lit les fichiers produits par les scripts d'évaluation (`GET /api/v1/ml/results`). Elle affiche aussi que H1 n'est pas atteinte et que H3 n'est pas mesurée.
+
+Vérifié dans le navigateur le 23 décembre 2026, sur le lab réel :
+- scénario de soutenance complet : base arrêtée, cause trouvée, approbation, service rétabli (116 s, dont 46 s d'attente de l'approbation) ;
+- saturation du processeur : cause trouvée, réparation refusée avec un motif, puis redemandée par l'Operator ;
+- affichage sur ordinateur et sur téléphone.
+
+L'interface n'a pas encore de tests automatiques. Les 261 tests backend passent.
+
+Prochaine étape : **S8** (campagne B0 pour H3, rapport, slides, vidéo de secours).

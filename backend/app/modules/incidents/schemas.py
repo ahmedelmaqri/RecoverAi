@@ -32,6 +32,7 @@ class IncidentEventResponse(BaseModel):
     to_status: Optional[str] = None
     comment: Optional[str] = None
     user_id: Optional[int] = None
+    user_name: Optional[str] = None
     alert_id: Optional[int] = None
 
 

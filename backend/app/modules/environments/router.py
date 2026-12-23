@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.permissions import require_admin, require_operator_or_admin
 from app.database import get_db
 from app.database.models import Environment, User
+from app.modules.audit import service as audit
 from app.modules.environments import service
 from app.modules.environments.schemas import EnvironmentResponse, EnvironmentUpdate
 
@@ -49,8 +50,13 @@ def get_environment(
 def update_environment(
     environment_id: int,
     payload: EnvironmentUpdate,
-    _: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_admin)],
     db: DbSession,
 ) -> EnvironmentResponse:
     environment = service.get_environment(db, environment_id)
-    return _to_response(service.update_environment(db, environment, payload))
+    environment = service.update_environment(db, environment, payload)
+    audit.record(
+        db, "environment.updated", admin, "environment", environment.id, **payload.model_dump(exclude_unset=True)
+    )
+    db.commit()
+    return _to_response(environment)

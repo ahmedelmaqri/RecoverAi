@@ -1,4 +1,4 @@
-"""Tâches périodiques : collecte + détection (15 s), découverte (5 min), purge de rétention (24 h)."""
+"""Tâches périodiques : collecte + détection + diagnostic (15 s), découverte (5 min), purge de rétention (24 h)."""
 import logging
 from dataclasses import asdict
 
@@ -12,6 +12,24 @@ from app.workers.celery_app import celery_app
 logger = logging.getLogger("recoverai.workers")
 
 
+def _diagnose(db, gateway) -> int:
+    """Diagnostic puis proposition de remédiation. Un échec ici n'arrête jamais la collecte."""
+    from app.modules.diagnosis.service import diagnose_pending
+    from app.modules.remediation.router import dispatch_to_remediation_worker
+    from app.modules.remediation.service import expire_stale, propose_from_diagnosis
+
+    def propose(session, incident, diagnosis):
+        return propose_from_diagnosis(session, incident, diagnosis, gateway, dispatch_to_remediation_worker)
+
+    try:
+        expire_stale(db)
+        return diagnose_pending(db, propose, gateway)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Diagnostic impossible pour cette collecte.")
+        return 0
+
+
 @celery_app.task(name="recoverai.collect_metrics", ignore_result=True)
 def collect_metrics() -> dict:
     gateway = SdkDockerGateway()
@@ -20,6 +38,7 @@ def collect_metrics() -> dict:
             summary = asdict(collect_once(db, gateway))
             # Détection juste après la collecte (cahier §5.5) : règles + z-score → alertes → incidents.
             summary["detection"] = asdict(detect_once(db))
+            summary["diagnosed"] = _diagnose(db, gateway)
             return summary
     finally:
         gateway.close()
@@ -57,3 +76,22 @@ def chaos_run(run_id: int) -> str:
     finally:
         actuator.close()
         lab.close()
+
+
+# --- Remédiation (file « remediation », worker dédié) ------------------------------
+
+
+@celery_app.task(name="recoverai.remediation_execute", ignore_result=True, soft_time_limit=420, time_limit=450)
+def remediation_execute(execution_id: int) -> str:
+    import httpx
+
+    from app.core.config import get_settings
+    from app.integrations.docker.remediation import SdkRemediationActuator
+    from app.modules.remediation.executor import execute
+
+    gateway = SdkDockerGateway()
+    try:
+        with SessionLocal() as db, httpx.Client(timeout=get_settings().health_check_timeout_seconds) as http:
+            return execute(db, execution_id, gateway, SdkRemediationActuator(), http).status
+    finally:
+        gateway.close()

@@ -67,6 +67,10 @@ def _check(row: HealthCheckResult) -> F.Check:
     )
 
 
+def _usable(run: ChaosRun) -> bool:
+    return run.status == "completed" and not (run.parameters or {}).get("wait_remediation")
+
+
 def _fault(run: ChaosRun) -> Optional[F.Fault]:
     if run.fault_started_at is None:
         return None
@@ -77,7 +81,8 @@ def _fault(run: ChaosRun) -> Optional[F.Fault]:
         start=_utc(run.fault_started_at),
         end=_utc(run.fault_ended_at),
         recovered=_utc(run.recovered_at),
-        completed=run.status == "completed",
+        # Panne réparée par RecoverAI en cours de route : fenêtres mélangées, exclues de l'apprentissage.
+        completed=_usable(run),
     )
 
 
@@ -180,7 +185,7 @@ def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
         (
             {"run_id": r.id, "label": r.label, "scenario_code": r.scenario.code, "start": _iso(r.fault_started_at),
              "end": _iso(r.fault_ended_at), "recovered": _iso(r.recovered_at),
-             "completed": r.status == "completed", "seed": r.seed, "campaign": r.campaign}
+             "completed": _usable(r), "seed": r.seed, "campaign": r.campaign}
             for r in runs
             if r.fault_started_at is not None
         ),
@@ -189,7 +194,7 @@ def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
 
 def summarize(rows: list[dict], runs: list[ChaosRun]) -> dict:
     interval = get_settings().collection_interval_seconds
-    completed = [r for r in runs if r.status == "completed"]
+    completed = [r for r in runs if _usable(r)]
     faults_per_class = Counter(r.label for r in completed)
     normal_hours = round(sum(1 for r in rows if r["label"] == F_NORMAL) * interval / 3600, 2)
     return {

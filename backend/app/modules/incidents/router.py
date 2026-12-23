@@ -20,6 +20,7 @@ from app.modules.incidents.schemas import (
     IncidentUpdate,
     ResolveRequest,
 )
+from app.modules.remediation.service import cancel_waiting
 
 router = APIRouter(tags=["Incidents"])
 
@@ -121,8 +122,12 @@ def get_incident(incident_id: int, _: MemberUser, db: DbSession) -> IncidentDeta
 
 @router.patch("/incidents/{incident_id}", response_model=IncidentDetailResponse, summary="Changer le statut")
 def update_incident(incident_id: int, payload: IncidentUpdate, user: MemberUser, db: DbSession) -> IncidentDetailResponse:
-    incident = service.change_status(db, _get_incident(db, incident_id), payload.status, user, payload.comment)
-    return _detail(incident)
+    incident = _get_incident(db, incident_id)
+    if incident.status == lifecycle.AWAITING_APPROVAL and payload.status == lifecycle.INVESTIGATING:
+        # Un humain reprend l'incident : la demande en attente est annulée et l'incident revient en investigation.
+        if cancel_waiting(db, incident, payload.comment or "incident repris par un utilisateur", user):
+            return _detail(incident)
+    return _detail(service.change_status(db, incident, payload.status, user, payload.comment))
 
 
 @router.post(

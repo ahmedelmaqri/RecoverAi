@@ -25,6 +25,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cooldown-max", type=float, default=360.0, help="Pause maximale après une panne (s)")
     parser.add_argument("--baseline", type=float, default=0.0, help="Fonctionnement normal avant la 1re panne (s)")
     parser.add_argument("--scenarios", nargs="*", help="Codes des scénarios (tous par défaut)")
+    parser.add_argument(
+        "--wait-remediation", action="store_true",
+        help="Garde chaque panne jusqu'à son rétablissement par RecoverAI (mesure du MTTR, exclu du jeu de données)",
+    )
     parser.add_argument("--name", help="Nom de la campagne")
     args = parser.parse_args(argv)
 
@@ -36,7 +40,7 @@ def main(argv: list[str] | None = None) -> None:
     actuator, lab = SdkChaosActuator(), HttpLabFaultClient()
     try:
         with SessionLocal() as db:
-            runs = run_campaign(db, plan, actuator, lab, initial_baseline_seconds=args.baseline)
+            runs = run_campaign(db, plan, actuator, lab, initial_baseline_seconds=args.baseline, wait_remediation=args.wait_remediation)
     finally:
         actuator.close()
         lab.close()

@@ -2,7 +2,7 @@
 
 Detected → Investigating → Awaiting Approval → Remediating → Verifying Recovery
 → Resolved → Closed, avec Reopened possible. Les étapes de remédiation sont
-pilotées par le lot 6 ; à la main, on peut seulement investiguer, résoudre,
+pilotées par app.modules.remediation ; à la main, on peut seulement investiguer, résoudre,
 fermer et rouvrir.
 """
 DETECTED = "DETECTED"
@@ -28,20 +28,24 @@ ALL_STATUSES = (
 OPEN_STATUSES = tuple(s for s in ALL_STATUSES if s not in (RESOLVED, CLOSED))
 
 TRANSITIONS: dict[str, tuple[str, ...]] = {
-    DETECTED: (INVESTIGATING, AWAITING_APPROVAL, RESOLVED),
-    INVESTIGATING: (AWAITING_APPROVAL, RESOLVED),
+    DETECTED: (INVESTIGATING, AWAITING_APPROVAL, REMEDIATING, RESOLVED),
+    INVESTIGATING: (AWAITING_APPROVAL, REMEDIATING, RESOLVED),
     AWAITING_APPROVAL: (REMEDIATING, INVESTIGATING),
-    REMEDIATING: (VERIFYING_RECOVERY,),
+    REMEDIATING: (VERIFYING_RECOVERY, INVESTIGATING),
     VERIFYING_RECOVERY: (RESOLVED, INVESTIGATING),
     RESOLVED: (CLOSED, REOPENED),
     CLOSED: (REOPENED,),
-    REOPENED: (INVESTIGATING, AWAITING_APPROVAL, RESOLVED),
+    REOPENED: (INVESTIGATING, AWAITING_APPROVAL, REMEDIATING, RESOLVED),
 }
 # Transitions qu'un utilisateur peut faire à la main (les autres passent par la remédiation).
 MANUAL_TARGETS = (INVESTIGATING, RESOLVED, CLOSED, REOPENED)
 
 
+# Pendant une remédiation, seul le worker fait avancer l'incident.
+LOCKED = (REMEDIATING, VERIFYING_RECOVERY)
+
+
 def can_transition(current: str, target: str, manual: bool = True) -> bool:
-    if target not in TRANSITIONS.get(current, ()):
+    if target not in TRANSITIONS.get(current, ()) or (manual and current in LOCKED):
         return False
     return target in MANUAL_TARGETS or not manual

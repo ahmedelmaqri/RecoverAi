@@ -1,0 +1,166 @@
+// Client de l'API RecoverAI : jeton de session, erreurs lisibles, types des réponses.
+
+const BASE = `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api"}/v1`;
+const TOKEN_KEY = "recoverai.token";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+// sessionStorage : la session se termine avec l'onglet.
+export const session = {
+  get: () => sessionStorage.getItem(TOKEN_KEY),
+  set: (token: string) => sessionStorage.setItem(TOKEN_KEY, token),
+  clear: () => sessionStorage.removeItem(TOKEN_KEY),
+};
+
+export const SESSION_EXPIRED = "recoverai:session-expired";
+
+function detailOf(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((d) => d?.msg).filter(Boolean).join(" ; ");
+  return `Le serveur a répondu ${status}.`;
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = session.get();
+  let response: Response;
+  try {
+    response = await fetch(BASE + path, {
+      method,
+      headers: {
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "L'API ne répond pas. Vérifiez que le backend est démarré.");
+  }
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && token) {
+      session.clear();
+      window.dispatchEvent(new Event(SESSION_EXPIRED));
+    }
+    throw new ApiError(response.status, detailOf(data, response.status));
+  }
+  return data as T;
+}
+
+export const get = <T>(path: string) => request<T>("GET", path);
+export const post = <T>(path: string, body: unknown = {}) => request<T>("POST", path, body);
+export const patch = <T>(path: string, body: unknown) => request<T>("PATCH", path, body);
+
+export interface Page<T> { items: T[]; total: number; limit: number; offset: number }
+export interface User { id: number; email: string; full_name: string | null; role: "admin" | "operator" }
+
+export interface Sample {
+  collected_at: string; status: string; state: string | null; health: string | null;
+  cpu_percent: number | null; memory_percent: number | null; log_error_count: number | null;
+}
+export interface Check {
+  checked_at: string; success: boolean; status_code: number | null; latency_ms: number | null;
+  error: string | null; dependencies: Record<string, string> | null;
+}
+export interface Overview {
+  container_id: number; name: string; application: string; application_id: number;
+  baseline_state: "collecting" | "learning" | "ready"; latest_sample: Sample | null; latest_health_check: Check | null;
+}
+export interface Metrics { container_id: number; samples: Sample[]; health_checks: Check[] }
+
+export interface Container {
+  id: number; name: string; image: string; service_name: string | null; state: string; health: string | null;
+  is_monitored: boolean; is_remediation_allowed: boolean; is_chaos_target: boolean;
+}
+export interface Application {
+  id: number; name: string; status: "PENDING" | "VALIDATED" | "REJECTED" | "INACTIVE";
+  environment: { id: number; name: string }; container_count: number;
+}
+export interface ApplicationDetail extends Application { containers: Container[] }
+export interface Environment { id: number; name: string; is_production: boolean; auto_remediate_low_risk: boolean }
+
+export interface Alert {
+  id: number; container_id: number; detected_at: string; detector: "rule" | "zscore"; code: string;
+  severity: string; message: string; zscore: number | null; low_confidence: boolean;
+}
+export interface IncidentEvent {
+  id: number; created_at: string; kind: string; from_status: string | null; to_status: string | null;
+  comment: string | null; user_name: string | null;
+}
+export interface Incident {
+  id: number; application_id: number; application: string; title: string; status: string; severity: string;
+  detected_at: string; last_alert_at: string; resolved_at: string | null; closed_at: string | null; alert_count: number;
+}
+export interface IncidentDetail extends Incident { alerts: Alert[]; events: IncidentEvent[] }
+
+export interface Diagnosis {
+  id: number; created_at: string; cause: string | null; score: number | null; uncertain: boolean; message: string;
+  alternatives: { cause: string; score: number }[];
+  evidence: {
+    rules?: { code: string; message: string }[];
+    anomalies?: { metric: string; value: number; zscore: number; message: string }[];
+    logs?: string[];
+  };
+  top_features: { feature: string; importance: number; value: number | null }[];
+  model_version: string | null;
+}
+export interface Recommendation {
+  action_code: string; name: string; description: string; container_id: number; container_name: string;
+  reason: string; risk_level: string; success_rate: number | null; past_executions: number;
+  requires_approval: boolean; available: boolean; blocked_by: string[];
+}
+type Point = { ok: boolean | null };
+export interface VerificationCheck {
+  at: string; ok: boolean; target?: Point; service?: Point; http?: Point; metrics?: Point; errors?: Point;
+}
+export interface Remediation {
+  id: number; incident_id: number; action_code: string; action_name: string; container_id: number;
+  container_name: string; status: string; risk_level: string; origin: "user" | "policy";
+  requested_at: string; approved_at: string | null; started_at: string | null; executed_at: string | null;
+  recovered_at: string | null; finished_at: string | null; seconds_since_detection: number | null; attempts: number;
+  logs: { at: string; message: string }[]; error: string | null; approval_id: number | null;
+  verification: { recovered: boolean; checks: VerificationCheck[] } | null;
+}
+export interface Approval {
+  id: number; status: string; created_at: string; decided_at: string | null; comment: string | null;
+  cause: string | null; cause_score: number | null; incident_title: string; environment: string;
+  remediation: Remediation;
+}
+export interface Scenario {
+  code: string; label: string; name: string; description: string; target_service: string;
+  min_duration_seconds: number; max_duration_seconds: number;
+}
+export interface ChaosRun {
+  id: number; scenario_code: string; label: string; container_id: number; container_name: string;
+  campaign: string | null; status: string; created_at: string; fault_started_at: string | null;
+  fault_ended_at: string | null; error: string | null;
+}
+export interface AuditEntry {
+  id: number; created_at: string; user_email: string | null; action: string; target_type: string | null;
+  target_id: number | null; details: Record<string, unknown>;
+}
+
+export interface DetectionScore {
+  tp: number; fn: number; fp: number; precision: number; recall: number; f1: number; normal_hours: number;
+  false_alerts_per_hour: number; mttd_seconds: number | null;
+}
+export interface DiagnosisScore {
+  macro_f1: number; accuracy: number; labels: string[]; confusion_matrix: number[][];
+  per_class: Record<string, { precision: number; recall: number; f1: number; support: number }>;
+}
+export interface RecoveryBlock {
+  faults: number; cause_correct: number; recovered: number; not_recovered: number;
+  mttr_mean_seconds: number | null; mttr_min_seconds: number | null; mttr_max_seconds: number | null;
+}
+export interface Results {
+  evaluation: {
+    dataset: string; evaluated_at: string;
+    detection: { b1_fixed_thresholds: DetectionScore; recoverai: DetectionScore; h1_met: boolean };
+    diagnosis: { random_forest: DiagnosisScore; b1_rules: DiagnosisScore; h2_met: boolean; test_windows: number };
+  } | null;
+  recovery: { campaign: string; summary: Record<string, RecoveryBlock> } | null;
+}

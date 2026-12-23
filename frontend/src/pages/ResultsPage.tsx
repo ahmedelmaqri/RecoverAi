@@ -1,0 +1,125 @@
+import { useState } from "react";
+import type { DetectionScore, DiagnosisScore, Results } from "../api";
+import { Empty, Loading, PageHead, Problem, Section } from "../components/ui";
+import { useApi } from "../hooks";
+import { cause, date, number, score } from "../labels";
+
+const percent = (v: number) => `${number(v * 100)}\u00a0%`;
+
+export function ResultsPage() {
+  const { data, error } = useApi<Results>("/ml/results");
+  if (!data) return error ? <Problem error={error} /> : <Loading />;
+  const { evaluation: e, recovery: r } = data;
+  return (
+    <>
+      <PageHead title="Résultats mesurés" />
+      {!e && !r && <Empty>Aucun résultat. Lancez les scripts d'évaluation pour remplir cette page.</Empty>}
+      {e && (
+        <>
+          <p className="lead">Évalué le {date(e.evaluated_at)} sur des pannes que le modèle n'a jamais vues.</p>
+          <Section title="Détection des pannes">
+            <p className={`verdict ${e.detection.h1_met ? "ok" : "bad"}`}>
+              {e.detection.h1_met ? "Hypothèse H1 atteinte." : `Hypothèse H1 non atteinte : RecoverAI détecte ${e.detection.recoverai.tp} pannes sur ${e.detection.recoverai.tp + e.detection.recoverai.fn} (seuils fixes : ${e.detection.b1_fixed_thresholds.tp}), mais avec ${e.detection.recoverai.fp} fausses alertes (seuils fixes : ${e.detection.b1_fixed_thresholds.fp}).`}
+            </p>
+            <DetectionTable ours={e.detection.recoverai} base={e.detection.b1_fixed_thresholds} />
+          </Section>
+          <Section title="Diagnostic de la cause">
+            <p className={`verdict ${e.diagnosis.h2_met ? "ok" : "bad"}`}>
+              Hypothèse H2 {e.diagnosis.h2_met ? "atteinte" : "non atteinte"} : macro-F1 de {score(e.diagnosis.random_forest.macro_f1)} pour un minimum de 0,750.
+            </p>
+            <Confusion forest={e.diagnosis.random_forest} rules={e.diagnosis.b1_rules} />
+            <p className="muted small">À lire avec prudence : cinq pannes très distinctes, une seule application, une seule machine.</p>
+          </Section>
+        </>
+      )}
+      {r && <Recovery summary={r.summary} />}
+    </>
+  );
+}
+
+function DetectionTable({ ours, base }: { ours: DetectionScore; base: DetectionScore }) {
+  const rows: [string, (s: DetectionScore) => string][] = [
+    ["Pannes détectées", (s) => `${s.tp} sur ${s.tp + s.fn}`],
+    ["Fausses alertes", (s) => String(s.fp)],
+    ["Précision", (s) => percent(s.tp / Math.max(1, s.tp + s.fp))],
+    ["Rappel", (s) => percent(s.recall)],
+    ["F1", (s) => score(s.f1)],
+    ["Délai de détection moyen (MTTD)", (s) => (s.mttd_seconds === null ? "—" : `${number(s.mttd_seconds)} s`)],
+  ];
+  return (
+    <div className="scroll">
+      <table className="compact">
+        <thead><tr><th>Mesure</th><th className="num">RecoverAI</th><th className="num">Seuils fixes (B1)</th></tr></thead>
+        <tbody>{rows.map(([label, f]) => <tr key={label}><td>{label}</td><td className="num"><b>{f(ours)}</b></td><td className="num">{f(base)}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Confusion({ forest, rules }: { forest: DiagnosisScore; rules: DiagnosisScore }) {
+  const [useForest, setUseForest] = useState(true);
+  const m = useForest ? forest : rules;
+  return (
+    <>
+      <div className="switch" role="group" aria-label="Modèle affiché">
+        <button aria-pressed={useForest} onClick={() => setUseForest(true)}>Random Forest ({score(forest.macro_f1)})</button>
+        <button aria-pressed={!useForest} onClick={() => setUseForest(false)}>Règles fixes B1 ({score(rules.macro_f1)})</button>
+      </div>
+      <div className="scroll">
+        <table className="matrix">
+          <caption>Matrice de confusion, en fenêtres de 2 minutes. Lignes : vraie cause. Colonnes : cause trouvée.</caption>
+          <thead><tr><th />{m.labels.map((l) => <th key={l} scope="col">{cause(l)}</th>)}<th scope="col">F1</th></tr></thead>
+          <tbody>
+            {m.labels.map((label, i) => {
+              const total = m.confusion_matrix[i].reduce((a, b) => a + b, 0);
+              return (
+                <tr key={label}>
+                  <th scope="row">{cause(label)}</th>
+                  {m.confusion_matrix[i].map((n, j) => (
+                    <td key={j} className={n === 0 ? "zero" : i === j ? "hit" : "miss"} style={n ? { ["--share" as string]: `${Math.round((n / total) * 100)}%` } : undefined}>{n}</td>
+                  ))}
+                  <td className="f1">{score(m.per_class[label].f1)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Recovery({ summary }: { summary: NonNullable<Results["recovery"]>["summary"] }) {
+  const rows = Object.entries(summary).filter(([label, b]) => label !== "TOTAL" && b.faults > 0);
+  const total = summary.TOTAL;
+  const max = Math.max(...rows.map(([, b]) => b.mttr_max_seconds ?? 0), 1);
+  return (
+    <Section title="Rétablissement automatique">
+      <p className="verdict">
+        {total.recovered} pannes rétablies sur {total.faults}
+        {total.mttr_mean_seconds !== null && <>, en {number(total.mttr_mean_seconds, 0)} s en moyenne (MTTR)</>}.
+      </p>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Panne</th><th className="num">Rétablies</th><th className="num">MTTR moyen</th><th>Du plus rapide au plus lent, de 0 à {number(max, 0)} s</th></tr></thead>
+          <tbody>
+            {rows.map(([label, b]) => (
+              <tr key={label}>
+                <td>{cause(label)}</td>
+                <td className="num">{b.recovered} sur {b.faults}</td>
+                <td className="num">{b.mttr_mean_seconds === null ? "—" : `${number(b.mttr_mean_seconds)} s`}</td>
+                <td>{b.mttr_mean_seconds !== null && (
+                  <svg className="range" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label={`De ${number(b.mttr_min_seconds)} à ${number(b.mttr_max_seconds)} secondes`}>
+                    <rect x="0" y="4.5" width="100" height="1" className="rail" />
+                    <rect x={(b.mttr_min_seconds! / max) * 100} y="2" width={Math.max(0.8, ((b.mttr_max_seconds! - b.mttr_min_seconds!) / max) * 100)} height="6" className="span" />
+                  </svg>
+                )}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Du début de la panne au rétablissement vérifié. La comparaison avec le redémarrage automatique de Docker (B0, hypothèse H3) n'est pas encore mesurée.</p>
+    </Section>
+  );
+}

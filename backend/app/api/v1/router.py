@@ -10,6 +10,7 @@ from app.modules.discovery.router import router as discovery_router
 from app.modules.environments.router import router as environments_router
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.remediation.router import router as remediation_router
+from app.modules.results.router import router as results_router
 from app.modules.users.router import router as users_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
@@ -25,5 +26,6 @@ api_v1_router.include_router(chaos_router)
 api_v1_router.include_router(incidents_router)
 api_v1_router.include_router(remediation_router)
 api_v1_router.include_router(audit_router)
+api_v1_router.include_router(results_router)
 
 __all__ = ["api_v1_router"]

@@ -44,6 +44,7 @@ logger = logging.getLogger("recoverai.remediation")
 Dispatcher = Callable[[int], None]
 PENDING, APPROVED, REJECTED, CANCELLED = "PENDING", "APPROVED", "REJECTED", "CANCELLED"
 RISK_ORDER = {catalog.LOW: 0, catalog.HIGH: 1}
+RISK_LABELS = {catalog.LOW: "faible", catalog.HIGH: "élevé"}
 
 
 def _now() -> datetime:
@@ -288,13 +289,13 @@ def request_remediation(
         execution.approval = Approval(status=PENDING, created_at=now)
         change_status(
             db, incident, lifecycle.AWAITING_APPROVAL, user,
-            f"{spec.name} ({container.name}) : approbation d'un Admin demandée, risque {risk}.", manual=False,
+            f"{spec.name} ({container.name}) : approbation d'un Admin demandée, risque {RISK_LABELS[risk]}.", manual=False,
         )
     else:
         incident.events.append(
             IncidentEvent(
                 kind="remediation", created_at=now, user_id=user.id if user else None,
-                comment=f"{spec.name} ({container.name}) : autorisée par la politique (risque {risk}).",
+                comment=f"{spec.name} ({container.name}) : autorisée par la politique (risque {RISK_LABELS[risk]}).",
             )
         )
         audit.record(db, "remediation.approved_by_policy", None, "remediation", execution.id)

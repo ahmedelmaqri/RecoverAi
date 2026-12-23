@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     diagnosis_model_path: str = "data/models/random_forest.joblib"
     # La panne doit durer un peu pour être visible dans la fenêtre (même délai qu'à l'entraînement).
     diagnosis_delay_seconds: int = Field(default=30, ge=0, le=300)
+    # Résultats des scripts d'évaluation, affichés par la page « Résultats » (lot 7).
+    results_dir: str = "data/results"
     # Passé ce délai sans cause sûre, l'incident est confié à un humain.
     diagnosis_deadline_seconds: int = Field(default=120, ge=30, le=900)
 

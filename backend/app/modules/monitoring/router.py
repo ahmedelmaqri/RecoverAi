@@ -1,14 +1,16 @@
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import get_settings
 from app.core.exceptions import ResourceNotFoundException
 from app.core.permissions import require_operator_or_admin
 from app.database import get_db
 from app.database.models import Container, HealthCheckResult, MetricSample, User
+from app.modules.detection import zscore
 from app.modules.monitoring.collector import monitored_containers
 from app.modules.monitoring.schemas import (
     ContainerMetrics,
@@ -29,6 +31,16 @@ def _latest(db: Session, model, container_id: int, column):
     ).scalar_one_or_none()
 
 
+def _baseline_state(db: Session, container_id: int) -> str:
+    settings = get_settings()
+    count = db.execute(
+        select(func.count()).select_from(MetricSample).where(MetricSample.container_id == container_id)
+    ).scalar_one()
+    # Les m dernières mesures sont celles qu'on teste, pas la référence.
+    size = max(0, count - settings.zscore_m)
+    return zscore.baseline_state(size, settings.baseline_min_samples, settings.baseline_ready_samples)
+
+
 @router.get("/overview", response_model=list[ContainerOverview], summary="Dernière mesure de chaque conteneur surveillé")
 def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
     result = []
@@ -40,6 +52,8 @@ def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
                 container_id=container.id,
                 name=container.name,
                 application=container.application.name,
+                application_id=container.application_id,
+                baseline_state=_baseline_state(db, container.id),
                 latest_sample=MetricSampleResponse.model_validate(sample) if sample else None,
                 latest_health_check=HealthCheckResponse.model_validate(check) if check else None,
             )
@@ -58,6 +72,7 @@ def container_metrics(
     db: DbSession,
     minutes: Annotated[int, Query(ge=1, le=7 * 24 * 60)] = 60,
     limit: Annotated[int, Query(ge=1, le=5000)] = 1000,
+    until: Annotated[Optional[datetime], Query(description="Fin de la période (maintenant par défaut)")] = None,
 ) -> ContainerMetrics:
     container = db.execute(
         select(Container).options(selectinload(Container.application)).where(Container.id == container_id)
@@ -65,16 +80,17 @@ def container_metrics(
     if container is None:
         raise ResourceNotFoundException("Conteneur introuvable.")
 
-    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    end = until or datetime.now(timezone.utc)
+    since = end - timedelta(minutes=minutes)
     samples = db.execute(
         select(MetricSample)
-        .where(MetricSample.container_id == container_id, MetricSample.collected_at >= since)
+        .where(MetricSample.container_id == container_id, MetricSample.collected_at.between(since, end))
         .order_by(MetricSample.collected_at.desc())
         .limit(limit)
     ).scalars().all()
     checks = db.execute(
         select(HealthCheckResult)
-        .where(HealthCheckResult.container_id == container_id, HealthCheckResult.checked_at >= since)
+        .where(HealthCheckResult.container_id == container_id, HealthCheckResult.checked_at.between(since, end))
         .order_by(HealthCheckResult.checked_at.desc())
         .limit(limit)
     ).scalars().all()

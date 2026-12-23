@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     # Délai maximal pour que le lab redevienne sain après la procédure d'arrêt.
     chaos_recovery_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
 
+    # Détection (lot 4.2, cahier §5.5, §5.6) — k et m sont à régler sur le jeu de validation.
+    zscore_k: float = Field(default=3.0, gt=0)
+    zscore_m: int = Field(default=2, ge=1, le=20)
+    # Baseline : Collecting sous le minimum, Learning ensuite, Ready à 240 mesures (1 h à 15 s).
+    baseline_min_samples: int = Field(default=40, ge=20)
+    baseline_ready_samples: int = Field(default=240, ge=20)
+    incident_grouping_seconds: int = Field(default=120, ge=10)
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,9 +1,10 @@
-"""Tâches périodiques : collecte (15 s), découverte (5 min), purge de rétention (24 h)."""
+"""Tâches périodiques : collecte + détection (15 s), découverte (5 min), purge de rétention (24 h)."""
 import logging
 from dataclasses import asdict
 
 from app.database import SessionLocal
 from app.integrations.docker import SdkDockerGateway
+from app.modules.detection.service import detect_once
 from app.modules.discovery.service import run_scan
 from app.modules.monitoring.collector import collect_once, purge_old_metrics
 from app.workers.celery_app import celery_app
@@ -16,7 +17,10 @@ def collect_metrics() -> dict:
     gateway = SdkDockerGateway()
     try:
         with SessionLocal() as db:
-            return asdict(collect_once(db, gateway))
+            summary = asdict(collect_once(db, gateway))
+            # Détection juste après la collecte (cahier §5.5) : règles + z-score → alertes → incidents.
+            summary["detection"] = asdict(detect_once(db))
+            return summary
     finally:
         gateway.close()
 

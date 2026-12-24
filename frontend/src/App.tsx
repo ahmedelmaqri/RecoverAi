@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-do
 import { get, post, session, SESSION_EXPIRED, type Approval, type Page, type User } from "./api";
 import { Loading } from "./components/ui";
 import { useApi, UserContext } from "./hooks";
+import { Infrastructure } from "./pages/Infrastructure";
 import { Applications } from "./pages/Applications";
 import { Approvals } from "./pages/Approvals";
 import { Audit } from "./pages/Audit";
@@ -60,6 +61,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
     <nav aria-label="Principal">
       <h2>Supervision</h2>
       {item("/", "home", "Vue d’ensemble")}
+      {item("/infrastructure", "map", "Infrastructure")}
       {item("/applications", "layers", "Applications")}
       {item("/incidents", "incident", "Incidents")}
       {admin && item("/approbations", "approval", "Approbations", waiting)}
@@ -101,6 +103,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/incidents/:id" element={<IncidentPage />} />
           <Route path="/approbations" element={admin ? <Approvals /> : <Navigate to="/" replace />} />
+          <Route path="/infrastructure" element={<Infrastructure />} />
           <Route path="/applications" element={<Applications />} />
           <Route path="/pannes" element={<Faults />} />
           <Route path="/resultats" element={<ResultsPage />} />

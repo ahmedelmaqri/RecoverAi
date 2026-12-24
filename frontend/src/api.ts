@@ -59,7 +59,7 @@ export interface Page<T> { items: T[]; total: number; limit: number; offset: num
 export interface User { id: number; email: string; full_name: string | null; role: "admin" | "operator" }
 
 export interface Sample {
-  collected_at: string; status: string; state: string | null; health: string | null;
+  collected_at: string; restart_count: number | null; status: string; state: string | null; health: string | null;
   cpu_percent: number | null; memory_percent: number | null; log_error_count: number | null;
 }
 export interface Check {
@@ -73,6 +73,7 @@ export interface Overview {
 export interface Metrics { container_id: number; samples: Sample[]; health_checks: Check[] }
 
 export interface Container {
+  labels: Record<string, string>; ports: string[]; restart_count: number; last_seen_at: string | null;
   id: number; name: string; image: string; service_name: string | null; state: string; health: string | null;
   is_monitored: boolean; is_remediation_allowed: boolean; is_chaos_target: boolean;
 }

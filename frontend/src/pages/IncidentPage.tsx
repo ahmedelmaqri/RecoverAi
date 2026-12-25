@@ -4,11 +4,12 @@ import {
   get, patch, post, type ApplicationDetail, type Approval, type ChaosRun, type Container, type Diagnosis,
   type IncidentDetail, type Metrics, type Page, type Recommendation, type Remediation,
 } from "../api";
+import { IncidentTimeline } from "../components/IncidentTimeline";
 import { Decision } from "../components/Decision";
 import { RecoveryTrace } from "../components/RecoveryTrace";
 import { Empty, Loading, Problem, Section, Status } from "../components/ui";
 import { useAction, useApi, useNow, useUser } from "../hooks";
-import { CAUSE, cause, date, eventLabel, INCIDENT_STATUS, number, REMEDIATION_STATUS, RISK, score, time } from "../labels";
+import { cause, date, INCIDENT_STATUS, number, REMEDIATION_STATUS, RISK, score, time } from "../labels";
 import { matchingRun, phases } from "../trace";
 
 const MAX_SPAN = 30 * 60_000;
@@ -98,6 +99,7 @@ export function IncidentPage() {
       <RecoveryTrace phases={steps} cause={d?.cause ?? null} service={service} containers={containers} metrics={metrics} from={from} to={to} />
       {end > from + MAX_SPAN && <p className="muted">La courbe montre les 30 premières minutes.</p>}
 
+      <IncidentTimeline key={i.id} incident={i} />
       <div className="columns">
         <div>
           <Section title="Diagnostic" aside={d?.model_version && <span className="muted">Random Forest</span>}>
@@ -120,7 +122,7 @@ export function IncidentPage() {
             {OPEN_TO_REQUEST.includes(i.status) && <Recommendations items={recommendations.data} incidentId={i.id} hasDiagnosis={!!d} onDone={reload} />}
             {!OPEN_TO_REQUEST.includes(i.status) && repairs.data?.items.length === 0 && <Empty>Aucune réparation demandée.</Empty>}
           </Section>
-          <Journal incident={i} onDone={reload} />
+          <IncidentActions key={i.id} incident={i} onDone={reload} />
         </div>
       </div>
     </>
@@ -227,10 +229,7 @@ function Recommendations({ items, incidentId, hasDiagnosis, onDone }: {
   );
 }
 
-/** Les messages enregistrés citent la classe du modèle ; on affiche son nom. */
-const withCauseNames = (text: string) => text.replace(/\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b/g, (code) => CAUSE[code]?.toLowerCase() ?? code);
-
-function Journal({ incident: i, onDone }: { incident: IncidentDetail; onDone: () => void }) {
+function IncidentActions({ incident: i, onDone }: { incident: IncidentDetail; onDone: () => void }) {
   const { busy, error, run } = useAction();
   const [comment, setComment] = useState("");
   const change = (status: string) => void run(() => patch(`/incidents/${i.id}`, { status })).then(onDone);
@@ -247,15 +246,7 @@ function Journal({ incident: i, onDone }: { incident: IncidentDetail; onDone: ()
     : [["INVESTIGATING", "Prendre en charge"], ["RESOLVED", "Marquer comme résolu"]];
 
   return (
-    <Section title="Journal">
-      <ol className="plain">
-        {i.events.filter((e) => e.kind !== "alert_attached").map((e) => (
-          <li key={e.id}>
-            <time>{time(e.created_at)}</time>
-            <span><b>{eventLabel(e.kind, e.to_status)}</b>{e.comment && ` : ${withCauseNames(e.comment)}`}{e.user_name && <span className="muted"> ({e.user_name})</span>}</span>
-          </li>
-        ))}
-      </ol>
+    <Section title="Suivi de l’incident">
       <form className="comment" onSubmit={send}>
         <label htmlFor="comment">Ajouter un commentaire</label>
         <textarea id="comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />

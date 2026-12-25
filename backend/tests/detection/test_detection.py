@@ -234,3 +234,35 @@ async def test_incidents_require_authentication(client: AsyncClient, incident):
 
 async def test_unknown_incident(client: AsyncClient, operator_headers, lab):
     assert (await client.get("/api/v1/incidents/999999", headers=operator_headers)).status_code == 404
+
+
+async def test_notification_feed_and_read_receipts(client, operator_headers, admin_headers, incident, db_session):
+    from app.modules.incidents.service import change_status
+
+    url = "/api/v1/notifications"
+    assert (await client.get(url)).status_code == 401
+    assert (await client.post(url + "/read", json={"event_id": 1})).status_code == 401
+    inbox = (await client.get(url, headers=operator_headers)).json()
+    assert inbox["total"] == inbox["unread"] == 1  # pas de doublon pour l'alerte rattachée
+    first = inbox["items"][0]
+    assert first["incident_id"] == incident.id and first["to_status"] == "DETECTED"
+    assert not first["read"]
+    for target in ["AWAITING_APPROVAL", "REMEDIATING", "VERIFYING_RECOVERY", "INVESTIGATING", "RESOLVED"]:
+        change_status(db_session, incident, target, None, manual=False)
+    page = (await client.get(url + "?limit=2", headers=operator_headers)).json()
+    assert page["total"] == page["unread"] == 4
+    assert [n["to_status"] for n in page["items"]] == ["RESOLVED", "INVESTIGATING"]
+    for _ in range(2):
+        response = await client.post(url + "/read", json={"event_id": first["id"]}, headers=operator_headers)
+        assert response.status_code == 204
+    pending = (await client.get(url + "?unread_only=true&offset=2", headers=operator_headers)).json()
+    assert pending["total"] == pending["unread"] == 3
+    assert [n["to_status"] for n in pending["items"]] == ["AWAITING_APPROVAL"]
+    change_status(db_session, incident, "REOPENED", None)
+    payload = {"event_id": page["items"][0]["id"], "through": True}
+    assert (await client.post(url + "/read", json=payload, headers=operator_headers)).status_code == 204
+    inbox = (await client.get(url, headers=operator_headers)).json()
+    assert inbox["unread"] == 1 and not inbox["items"][0]["read"]
+    assert inbox["items"][0]["to_status"] == "REOPENED"
+    assert all(n["read"] for n in inbox["items"][1:])
+    assert (await client.get(url, headers=admin_headers)).json()["unread"] == 5

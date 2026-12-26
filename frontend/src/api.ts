@@ -67,6 +67,7 @@ export interface Check {
   error: string | null; dependencies: Record<string, string> | null;
 }
 export interface Overview {
+  open_incident_ids: number[];
   container_id: number; name: string; application: string; application_id: number;
   baseline_state: "collecting" | "learning" | "ready"; latest_sample: Sample | null; latest_health_check: Check | null;
 }

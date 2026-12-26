@@ -192,6 +192,9 @@ function Details({ focus, nodes, edges, select, now }: GraphProps) {
         <span className={`node-icon ${focus.kind}`}><Icon name={focus.kind} /></span>
         <h2>{focus.name}</h2>
         <Status value={focus.status} />
+        {focus.row?.open_incident_ids?.map(id => <Link className="map-shortcut" key={id} to={`/incidents/${id}`}>
+          <Icon name="incident" size={16} />Incident ouvert n° {id}
+        </Link>)}
       </div>
       <div className="detail-grid">
         <div>

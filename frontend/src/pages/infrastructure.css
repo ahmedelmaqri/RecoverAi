@@ -88,3 +88,8 @@
   .detail-grid > div { padding: 0; }
   .detail-grid > div + div { padding-top: 1rem; border-left: none; border-top: 1px solid var(--line); }
 }
+.map-shortcut {
+  display: inline-flex; align-items: center; gap: .45rem; border-radius: 8px; font-weight: 570;
+  padding: .44rem .68rem; text-decoration: none; background: var(--tint); font-size: .88rem;
+}
+.map-shortcut:hover { text-decoration: underline; }

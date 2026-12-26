@@ -9,7 +9,8 @@ from app.core.config import get_settings
 from app.core.exceptions import ResourceNotFoundException
 from app.core.permissions import require_operator_or_admin
 from app.database import get_db
-from app.database.models import Container, HealthCheckResult, MetricSample, User
+from app.database.models import Alert, Container, HealthCheckResult, Incident, MetricSample, User
+from app.modules.incidents.lifecycle import OPEN_STATUSES
 from app.modules.detection import zscore
 from app.modules.monitoring.collector import monitored_containers
 from app.modules.monitoring.schemas import (
@@ -43,6 +44,17 @@ def _baseline_state(db: Session, container_id: int) -> str:
 
 @router.get("/overview", response_model=list[ContainerOverview], summary="Dernière mesure de chaque conteneur surveillé")
 def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
+    # Une alerte rattachée établit le lien. Un incident voisin ne suffit pas.
+    links = (
+        select(Alert.container_id, Incident.id)
+        .join(Incident, Incident.id == Alert.incident_id)
+        .join(Container, Container.id == Alert.container_id)
+        .where(Incident.status.in_(OPEN_STATUSES), Container.application_id == Incident.application_id)
+        .distinct().order_by(Incident.id.desc())
+    )
+    open_ids: dict[int, list[int]] = {}
+    for container_id, incident_id in db.execute(links):
+        open_ids.setdefault(container_id, []).append(incident_id)
     result = []
     for container in monitored_containers(db):
         sample = _latest(db, MetricSample, container.id, MetricSample.collected_at)
@@ -53,6 +65,7 @@ def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
                 name=container.name,
                 application=container.application.name,
                 application_id=container.application_id,
+                open_incident_ids=open_ids.get(container.id, []),
                 baseline_state=_baseline_state(db, container.id),
                 latest_sample=MetricSampleResponse.model_validate(sample) if sample else None,
                 latest_health_check=HealthCheckResponse.model_validate(check) if check else None,

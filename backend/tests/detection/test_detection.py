@@ -266,3 +266,12 @@ async def test_notification_feed_and_read_receipts(client, operator_headers, adm
     assert inbox["items"][0]["to_status"] == "REOPENED"
     assert all(n["read"] for n in inbox["items"][1:])
     assert (await client.get(url, headers=admin_headers)).json()["unread"] == 5
+
+
+async def test_overview_links_only_containers_with_open_incident_alerts(client, operator_headers, incident, lab):
+    url = "/api/v1/monitoring/overview"
+    rows = (await client.get(url, headers=operator_headers)).json()
+    links = {row["container_id"]: row["open_incident_ids"] for row in rows}
+    assert links == {lab["api"].id: [incident.id], lab["db"].id: []}
+    await client.post(f"/api/v1/incidents/{incident.id}/resolve", json={}, headers=operator_headers)
+    assert all(row["open_incident_ids"] == [] for row in (await client.get(url, headers=operator_headers)).json())

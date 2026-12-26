@@ -1,3 +1,4 @@
+import { useNotifications } from "./components/Notifications";
 import { Brand, Icon, ThemeButton, type IconName } from "./components/Brand";
 import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-dom";
@@ -47,6 +48,7 @@ export default function App() {
 
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const admin = user.role === "admin";
+  const { bell, center } = useNotifications();
   const pending = useApi<Page<Approval>>(admin ? "/approvals?status=PENDING&limit=1" : null, 2000);
   const waiting = pending.data?.total ?? 0;
   const menu = useRef<HTMLDialogElement>(null);
@@ -81,14 +83,14 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="sidebar-brand"><NavLink to="/"><Brand /></NavLink></div>
+        <div className="sidebar-brand"><NavLink to="/"><Brand /></NavLink>{bell}</div>
         {navigation}
         <ThemeButton />
         {account}
       </aside>
       <header className="mobile-top">
         <button className="icon-btn" aria-label="Ouvrir le menu" onClick={() => menu.current?.showModal()}><Icon name="menu" /></button>
-        <Brand /><div className="row"><ThemeButton /></div>
+        <Brand /><div className="row">{bell}<ThemeButton /></div>
       </header>
       <dialog ref={menu} aria-label="Navigation" onClick={e => { if (e.target === menu.current) menu.current.close(); }}>
         <div className="drawer">
@@ -97,6 +99,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           {account}
         </div>
       </dialog>
+      {center}
       <main className="page">
         <Routes>
           <Route path="/" element={<Overview />} />

@@ -165,3 +165,9 @@ export interface Results {
   } | null;
   recovery: { campaign: string; summary: Record<string, RecoveryBlock> } | null;
 }
+
+export interface IncidentNotice {
+  id: number; created_at: string; incident_id: number; title: string; application: string;
+  to_status: string; read: boolean;
+}
+export interface NoticePage extends Page<IncidentNotice> { unread: number }

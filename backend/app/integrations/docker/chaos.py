@@ -83,6 +83,33 @@ class SdkChaosActuator:
         container.reload()
         return (container.attrs.get("State") or {}).get("Status", "unknown")
 
+    # --- Baseline B0 (« restart: always », sans RecoverAI) ---
+
+    def find(self, service: str) -> str:
+        """Identifiant du conteneur du service dans le projet de laboratoire."""
+        project = get_settings().chaos_lab_compose_project
+        found = self._docker().containers.list(
+            all=True, filters={"label": [f"{COMPOSE_PROJECT_LABEL}={project}", f"com.docker.compose.service={service}"]}
+        )
+        if len(found) != 1:
+            raise ContainerNotFoundError(f"{len(found)} conteneur(s) {service} dans le projet {project}, 1 attendu.")
+        return found[0].id
+
+    def inspect(self, docker_id: str) -> dict:
+        container = self._lab_container(docker_id)
+        state = container.attrs.get("State") or {}
+        policy = (container.attrs.get("HostConfig") or {}).get("RestartPolicy") or {}
+        return {
+            "state": state.get("Status", "unknown"),
+            "started_at": state.get("StartedAt"),
+            "restarts": container.attrs.get("RestartCount", 0),
+            "restart_policy": policy.get("Name"),
+        }
+
+    def crash_postgres(self, docker_id: str) -> None:
+        """PostgreSQL s'arrête brutalement de l'intérieur (SIGQUIT) : pour Docker, c'est un plantage."""
+        self._call(docker_id, "exec_run", cmd=["kill", "-QUIT", "1"])
+
     def close(self) -> None:
         if self._client is not None:
             self._client.close()

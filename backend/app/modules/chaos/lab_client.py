@@ -52,5 +52,17 @@ class HttpLabFaultClient:
         except httpx.HTTPError:
             return False
 
+    def crash(self) -> None:
+        self._post("/faults/crash")
+
+    def active_faults(self) -> list[str] | None:
+        """Pannes encore actives dans lab-api ; None si l'API ne répond pas."""
+        try:
+            response = self._http.get("/faults")
+            response.raise_for_status()
+            return [fault["kind"] for fault in response.json()["active"]]
+        except (httpx.HTTPError, ValueError, KeyError):
+            return None
+
     def close(self) -> None:
         self._http.close()

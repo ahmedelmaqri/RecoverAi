@@ -163,4 +163,5 @@ export interface Results {
     diagnosis: { random_forest: DiagnosisScore; b1_rules: DiagnosisScore; h2_met: boolean; test_windows: number };
   } | null;
   recovery: { campaign: string; summary: Record<string, RecoveryBlock> } | null;
+  baseline_b0: { seed: number; window_seconds: number; summary: Record<string, Omit<RecoveryBlock, "cause_correct">> } | null;
 }

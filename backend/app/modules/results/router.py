@@ -3,6 +3,7 @@
 Aucun chiffre n'est calculé ni inventé ici : sans fichier, la réponse est vide.
 - data/results/<jeu de données>/results.json : app.modules.ml.evaluate
 - data/results/mttr*.json : app.modules.remediation.evaluate
+- data/results/b0*.json : app.modules.chaos.baseline_b0 (campagne terminée uniquement)
 """
 import json
 import logging
@@ -26,6 +27,8 @@ class ResultsResponse(BaseModel):
     evaluation: Optional[dict[str, Any]] = None
     # Dernière campagne de remédiation (MTTR).
     recovery: Optional[dict[str, Any]] = None
+    # Mêmes pannes avec « restart: always » seul (B0, hypothèse H3).
+    baseline_b0: Optional[dict[str, Any]] = None
 
 
 def _latest(paths: list[Path], required: str) -> Optional[dict[str, Any]]:
@@ -36,7 +39,7 @@ def _latest(paths: list[Path], required: str) -> Optional[dict[str, Any]]:
         except (OSError, ValueError):
             logger.warning("Fichier de résultats illisible : %s", path)
             continue
-        if isinstance(data, dict) and required in data:
+        if isinstance(data, dict) and data.get(required):
             return data
     return None
 
@@ -47,4 +50,5 @@ def get_results(_: Annotated[User, Depends(require_operator_or_admin)]) -> Resul
     return ResultsResponse(
         evaluation=_latest(list(root.glob("*/results.json")), "detection"),
         recovery=_latest(list(root.glob("mttr*.json")), "summary"),
+        baseline_b0=_latest(list(root.glob("b0*.json")), "complete"),
     )

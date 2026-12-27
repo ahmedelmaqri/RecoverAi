@@ -13,7 +13,7 @@ async def test_results_are_empty_without_files(client, operator_headers, tmp_pat
     monkeypatch.setattr(get_settings(), "results_dir", str(tmp_path / "absent"))
     assert (await client.get(f"{V1}/ml/results")).status_code == 401
     answer = await client.get(f"{V1}/ml/results", headers=operator_headers)
-    assert answer.status_code == 200 and answer.json() == {"evaluation": None, "recovery": None}
+    assert answer.status_code == 200 and answer.json() == {"evaluation": None, "recovery": None, "baseline_b0": None}
 
 
 async def test_results_come_from_the_files(client, operator_headers, tmp_path, monkeypatch):
@@ -25,6 +25,16 @@ async def test_results_come_from_the_files(client, operator_headers, tmp_path, m
     body = (await client.get(f"{V1}/ml/results", headers=operator_headers)).json()
     assert body["evaluation"]["detection"]["h1_met"] is False
     assert body["recovery"]["summary"]["TOTAL"]["faults"] == 10
+    assert body["baseline_b0"] is None
+
+
+async def test_an_unfinished_b0_campaign_is_not_shown(client, operator_headers, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "results_dir", str(tmp_path))
+    file = tmp_path / "b0_h3.json"
+    for complete in (False, True):
+        file.write_text(json.dumps({"complete": complete, "seed": 67, "summary": {}}))
+        body = (await client.get(f"{V1}/ml/results", headers=operator_headers)).json()
+        assert (body["baseline_b0"] is not None) is complete
 
 
 async def test_overview_gives_the_baseline_and_metrics_accept_an_end(client, operator_headers, make_lab):  # noqa: F811

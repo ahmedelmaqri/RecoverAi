@@ -168,3 +168,19 @@ def test_memory_fault_rejects_invalid_parameters():
     manager = FaultManager()
     with pytest.raises(ValueError):
         manager.start_memory(mb_per_step=500, step_seconds=1, duration=10)
+
+
+def test_crash_needs_the_token_and_kills_the_process(client, monkeypatch):
+    codes = []
+    monkeypatch.setattr(FaultManager, "crash", lambda self: codes.append("crash"))
+    assert client.post("/faults/crash").status_code in (401, 403)
+    assert codes == []
+    assert client.post("/faults/crash", headers=HEADERS).status_code == 202
+    assert codes == ["crash"]
+
+
+def test_crash_exits_like_a_sigkill():
+    codes = []
+    FaultManager().crash(delay_seconds=0.01, exit_process=codes.append)
+    time.sleep(0.2)
+    assert codes == [137]

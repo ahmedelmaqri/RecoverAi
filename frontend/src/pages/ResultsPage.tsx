@@ -9,7 +9,7 @@ const percent = (v: number) => `${number(v * 100)}\u00a0%`;
 export function ResultsPage() {
   const { data, error } = useApi<Results>("/ml/results");
   if (!data) return error ? <Problem error={error} /> : <Loading />;
-  const { evaluation: e, recovery: r } = data;
+  const { evaluation: e, recovery: r, baseline_b0: b0 } = data;
   return (
     <>
       <PageHead title="Résultats mesurés" />
@@ -32,7 +32,7 @@ export function ResultsPage() {
           </Section>
         </>
       )}
-      {r && <Recovery summary={r.summary} />}
+      {r && <Recovery summary={r.summary} b0={b0} />}
     </>
   );
 }
@@ -89,7 +89,7 @@ function Confusion({ forest, rules }: { forest: DiagnosisScore; rules: Diagnosis
   );
 }
 
-function Recovery({ summary }: { summary: NonNullable<Results["recovery"]>["summary"] }) {
+function Recovery({ summary, b0 }: { summary: NonNullable<Results["recovery"]>["summary"]; b0: Results["baseline_b0"] }) {
   const rows = Object.entries(summary).filter(([label, b]) => label !== "TOTAL" && b.faults > 0);
   const total = summary.TOTAL;
   const max = Math.max(...rows.map(([, b]) => b.mttr_max_seconds ?? 0), 1);
@@ -119,7 +119,47 @@ function Recovery({ summary }: { summary: NonNullable<Results["recovery"]>["summ
           </tbody>
         </table>
       </div>
-      <p className="muted small">Du début de la panne au rétablissement vérifié. La comparaison avec le redémarrage automatique de Docker (B0, hypothèse H3) n'est pas encore mesurée.</p>
+      <p className="muted small">Du début de la panne au rétablissement vérifié. {!b0 && " La comparaison avec le redémarrage automatique de Docker (B0, hypothèse H3) n'est pas encore mesurée."}</p>
+      {b0 && <Comparison ours={summary} b0={b0} />}
     </Section>
+  );
+}
+
+const DB = "DEPENDENCY_DB_DOWN";
+
+function Comparison({ ours, b0 }: { ours: NonNullable<Results["recovery"]>["summary"]; b0: NonNullable<Results["baseline_b0"]> }) {
+  const base = b0.summary;
+  const labels = Object.keys(ours).filter((label) => label !== "TOTAL" && ours[label].faults > 0 && base[label]?.faults > 0);
+  // Critère du cahier : sur une base arrêtée, RecoverAI rétablit le service et « restart: always » échoue.
+  const db = labels.includes(DB) ? { ours: ours[DB], base: base[DB] } : null;
+  const met = db !== null && db.ours.not_recovered === 0 && db.base.recovered === 0;
+  const time = (v: number | null) => (v === null ? "—" : `${number(v)}\u00a0s`);
+  return (
+    <>
+      <h3>Face au redémarrage automatique de Docker</h3>
+      <p className={`verdict ${met ? "ok" : "bad"}`}>
+        Hypothèse H3 {met ? "atteinte" : "non atteinte"}
+        {db && ` : base arrêtée rétablie ${db.ours.recovered} fois sur ${db.ours.faults} par RecoverAI, ${db.base.recovered} fois sur ${db.base.faults} par Docker seul`}.
+      </p>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Panne</th><th className="num">RecoverAI</th><th className="num">MTTR</th><th className="num">Docker seul</th><th className="num">MTTR</th></tr></thead>
+          <tbody>
+            {[...labels, "TOTAL"].map((label) => (
+              <tr key={label}>
+                <td>{label === "TOTAL" ? "Total" : cause(label)}</td>
+                <td className="num">{ours[label].recovered} sur {ours[label].faults}</td>
+                <td className="num">{time(ours[label].mttr_mean_seconds)}</td>
+                <td className="num">{base[label].recovered} sur {base[label].faults}</td>
+                <td className="num">{time(base[label].mttr_mean_seconds)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">
+        Mêmes pannes, observées {number(b0.window_seconds / 60, 0)} minutes au plus. Le MTTR ne compte que les pannes rétablies : les deux totaux ne portent donc pas sur les mêmes pannes.
+      </p>
+    </>
   );
 }

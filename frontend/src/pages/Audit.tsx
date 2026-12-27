@@ -7,6 +7,7 @@ import { AUDIT_ACTION, date, ENVIRONMENT } from "../labels";
 
 const LIMIT = 30;
 const DETAIL: Record<string, string> = {
+  rows: "fenêtres", filename: "fichier",
   environment: "environnement", description: "description", auto_remediate_low_risk: "automatisation à faible risque",
   collection_interval_seconds: "intervalle de collecte (s)", cpu_threshold: "seuil CPU (%)", memory_threshold: "seuil RAM (%)",
   remediation_verify_seconds: "délai de vérification (s)", notifications_enabled: "notifications",

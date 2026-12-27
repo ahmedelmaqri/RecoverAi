@@ -3,8 +3,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.database.models import HealthCheckResult, IncidentEvent, MetricSample, RemediationExecution
+from app.database.models import Diagnosis, HealthCheckResult, Incident, IncidentEvent, MetricSample, RemediationExecution
 from app.modules.diagnosis import service as D
 from app.modules.incidents import lifecycle as L
 from app.modules.ml import features as F
@@ -66,6 +67,57 @@ def test_sure_cause_proposes_the_action_once(lab, docker, sent):  # noqa: F811
     diagnosis = D.latest_diagnosis(lab.db, incident.id)
     assert not diagnosis.uncertain and "score indicatif" in diagnosis.message
     assert diagnose(lab, docker, sent, loaded) == 0 and len(sent) == 1
+
+
+def test_worker_finishing_late_does_not_duplicate_a_diagnosis(lab, docker):  # noqa: F811
+    incident = lab.incident()
+    loaded, _ = model()
+    proposals = []
+
+    def propose(db, current, diagnosis):
+        proposals.append(diagnosis.id)
+
+    def predict(row):
+        # Une deuxième collecte termine pendant le calcul de la première.
+        with Session(lab.db.get_bind(), expire_on_commit=False) as other:
+            assert D.diagnose_pending(other, propose, docker, lambda: loaded) == 1
+        return loaded.predict(row)
+
+    slow = D.LoadedModel(predict, "slow")
+    assert D.diagnose_pending(lab.db, propose, docker, lambda: slow) == 0
+    diagnosis = lab.db.scalars(select(Diagnosis)).one()
+    assert diagnosis.model_version == "test"
+    assert proposals == [diagnosis.id]
+    assert sum(e.kind == "diagnosis" for e in incident.events) == 1
+
+
+def test_resolution_during_prediction_discards_the_result(lab, docker, sent):  # noqa: F811
+    incident = lab.incident()
+    loaded, _ = model()
+
+    def predict(row):
+        with Session(lab.db.get_bind()) as other:
+            other.get(Incident, incident.id).status = L.RESOLVED
+            other.commit()
+        return loaded.predict(row)
+
+    assert diagnose(lab, docker, sent, D.LoadedModel(predict, "slow")) == 0
+    assert D.latest_diagnosis(lab.db, incident.id) is None
+    assert sent == []
+
+
+def test_previous_diagnosis_does_not_block_a_new_episode(lab, docker, sent):  # noqa: F811
+    incident = lab.incident(ago=300)
+    now = datetime.now(timezone.utc)
+    assert diagnose(lab, docker, sent, None, now - timedelta(seconds=90)) == 1
+    incident.status = L.REOPENED
+    incident.events.append(IncidentEvent(kind="status_changed", to_status=L.REOPENED,
+                                         created_at=now - timedelta(seconds=45)))
+    lab.db.commit()
+    assert diagnose(lab, docker, sent, model()[0], now) == 1
+    assert diagnose(lab, docker, sent, model()[0], now) == 0
+    assert len(lab.db.scalars(select(Diagnosis)).all()) == 2
+    assert len(sent) == 1
 
 
 @pytest.mark.parametrize(

@@ -48,6 +48,7 @@ logger = logging.getLogger("recoverai.diagnosis")
 
 UNCERTAIN = "Cause incertaine — investigation manuelle recommandée"
 MAX_LOG_LINES = 5
+DIAGNOSABLE_STATUSES = (lifecycle.DETECTED, lifecycle.INVESTIGATING, lifecycle.REOPENED)
 
 # Prend les caractéristiques d'une fenêtre, renvoie le résultat de ml.diagnosis.explain.
 Predictor = Callable[[dict], dict]
@@ -128,28 +129,34 @@ def diagnosis_window(db: Session, incident: Incident) -> tuple[datetime, datetim
     return start, start + timedelta(seconds=settings.diagnosis_deadline_seconds)
 
 
-def pending_incidents(db: Session, now: datetime) -> list[tuple[Incident, bool]]:
-    """Incidents à diagnostiquer maintenant, avec un booléen « dernier essai »."""
+def _pending_deadline(db: Session, incident: Incident, now: datetime) -> Optional[datetime]:
+    """Échéance si l'épisode courant attend un diagnostic et peut être traité maintenant."""
+    if incident.status not in DIAGNOSABLE_STATUSES:
+        return None
     settings = get_settings()
     # Un incident ancien jamais diagnostiqué (RecoverAI éteint) n'a plus de mesures utiles : on n'y touche pas.
     horizon = timedelta(
         seconds=settings.diagnosis_delay_seconds + 2 * settings.diagnosis_deadline_seconds + F.WINDOW.total_seconds()
     )
+    reference = _reference_time(db, incident)
+    if now - reference > horizon:
+        return None
+    previous = latest_diagnosis(db, incident.id)
+    if previous is not None and _utc(previous.created_at) >= reference:
+        return None
+    start, deadline = diagnosis_window(db, incident)
+    return deadline if now >= start else None
+
+
+def pending_incidents(db: Session, now: datetime) -> list[tuple[Incident, bool]]:
+    """Incidents à diagnostiquer maintenant, avec un booléen « dernier essai »."""
     candidates = db.execute(
-        select(Incident).where(
-            Incident.status.in_((lifecycle.DETECTED, lifecycle.INVESTIGATING, lifecycle.REOPENED))
-        )
+        select(Incident).where(Incident.status.in_(DIAGNOSABLE_STATUSES))
     ).scalars()
     result = []
     for incident in candidates:
-        reference = _reference_time(db, incident)
-        if now - reference > horizon:
-            continue
-        previous = latest_diagnosis(db, incident.id)
-        if previous is not None and _utc(previous.created_at) >= reference:
-            continue
-        start, deadline = diagnosis_window(db, incident)
-        if now >= start:
+        deadline = _pending_deadline(db, incident, now)
+        if deadline is not None:
             result.append((incident, now >= deadline))
     return result
 
@@ -247,6 +254,16 @@ def diagnose(
     else:
         message = f"Cause probable : {result['cause']} (score indicatif {result['score']:.2f})"
 
+    evidence = _evidence(db, incident, features, gateway)
+    # Deux collectes peuvent avoir sélectionné le même épisode. Ne verrouiller
+    # l'incident qu'après l'inférence et les lectures Docker, puis vérifier à
+    # nouveau dans la transaction qui écrit le diagnostic et son événement.
+    db.refresh(incident, with_for_update=True)
+    deadline = _pending_deadline(db, incident, now)
+    if deadline is None or (not certain and now < deadline):
+        db.rollback()
+        return None
+
     diagnosis = Diagnosis(
         incident_id=incident.id,
         created_at=now,
@@ -255,7 +272,7 @@ def diagnose(
         uncertain=not certain,
         message=message,
         alternatives=result["alternatives"] if result else [],
-        evidence=_evidence(db, incident, features, gateway),
+        evidence=evidence,
         top_features=result["top_features"] if result else [],
         model_version=model.version if model else None,
     )

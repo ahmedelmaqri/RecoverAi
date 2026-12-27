@@ -235,6 +235,11 @@ class DetectionMetrics:
         }
 
 
+def h1_met(ours: DetectionMetrics, b1: DetectionMetrics) -> bool:
+    """Comparer les scores avant l'arrondi du rapport."""
+    return (ours.f1 or 0) > (b1.f1 or 0) and ours.fp < b1.fp
+
+
 def fault_segment_end(fault: F.Fault) -> datetime:
     return fault.blocked_until
 

@@ -349,6 +349,11 @@ def test_wait_remediation_keeps_the_fault_until_recovery(db_session, lab):
     service.execute_run(db_session, run.id, actuator, FakeLab(), clock)
     held = (run.fault_ended_at - run.fault_started_at).total_seconds()
     assert 3 <= held < service.WAIT_REMEDIATION_SECONDS
-    result = evaluate(db_session, "mttr")["summary"]["CONTAINER_CRASH"]
+    report = evaluate(db_session, "mttr")
+    assert report["complete"] is True
+    assert report["window_seconds"] == service.WAIT_REMEDIATION_SECONDS
+    fault = report["faults"][0]
+    assert (fault["scenario"], fault["seed"], fault["parameters"]) == ("api_crash", 1, {})
+    result = report["summary"]["CONTAINER_CRASH"]
     assert (result["faults"], result["recovered"], result["not_recovered"]) == (1, 1, 0)
     assert result["mttr_mean_seconds"] == pytest.approx(held, abs=0.2)

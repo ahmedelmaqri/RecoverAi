@@ -226,8 +226,8 @@ def run(dataset: Path, out_dir: Path, seed: int) -> dict:
     rules = D.rule_alerts(timeline)
     replay = D.ZScoreReplay(timeline, settings.baseline_min_samples, settings.baseline_ready_samples)
     k, m, grid = D.tune(replay, rules, timeline, assignment)
-    b1 = D.evaluate(D.fixed_threshold_alerts(timeline), timeline, assignment, {S.TEST}).as_dict()
-    ours = D.evaluate(rules + replay.alerts(k, m), timeline, assignment, {S.TEST}).as_dict()
+    b1 = D.evaluate(D.fixed_threshold_alerts(timeline), timeline, assignment, {S.TEST})
+    ours = D.evaluate(rules + replay.alerts(k, m), timeline, assignment, {S.TEST})
 
     counts = Counter((assignment.get(row["group"]), row["label"]) for row in rows)
     results = {
@@ -241,11 +241,11 @@ def run(dataset: Path, out_dir: Path, seed: int) -> dict:
             "groups": dict(Counter(assignment.values())),
         },
         "detection": {
-            "b1_fixed_thresholds": b1,
-            "recoverai": ours,
+            "b1_fixed_thresholds": b1.as_dict(),
+            "recoverai": ours.as_dict(),
             "tuned": {"k": k, "m": m},
             "validation_grid": grid,
-            "h1_met": (ours["f1"] or 0) > (b1["f1"] or 0) and ours["fp"] <= b1["fp"],
+            "h1_met": D.h1_met(ours, b1),
         },
         "diagnosis": {
             "random_forest": rf_report,
@@ -263,7 +263,8 @@ def run(dataset: Path, out_dir: Path, seed: int) -> dict:
     (out_dir / "results.md").write_text(markdown(results), encoding="utf-8")
     plot_confusion(rf_report, "Random Forest — jeu de test", out_dir / "confusion_random_forest.png")
     plot_confusion(rules_report, "Règles B1 — jeu de test", out_dir / "confusion_rules.png")
-    plot_detection(b1, ours, out_dir / "detection.png")
+    detection = results["detection"]
+    plot_detection(detection["b1_fixed_thresholds"], detection["recoverai"], out_dir / "detection.png")
     plot_importance(model, out_dir / "feature_importance.png")
     joblib.dump(model, out_dir / "random_forest.joblib")
     (out_dir / "random_forest.json").write_text(

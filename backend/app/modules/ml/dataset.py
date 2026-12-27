@@ -194,15 +194,17 @@ def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
 
 def summarize(rows: list[dict], runs: list[ChaosRun]) -> dict:
     interval = get_settings().collection_interval_seconds
-    completed = [r for r in runs if _usable(r)]
-    faults_per_class = Counter(r.label for r in completed)
-    normal_hours = round(sum(1 for r in rows if r["label"] == F_NORMAL) * interval / 3600, 2)
+    # Plusieurs fenêtres d'une panne comptent une fois, une panne sans fenêtre ne compte pas.
+    eligible = {(r.id, r.label) for r in runs if _usable(r)}
+    exported = {(row["run_id"], row["label"]) for row in rows if row["label"] != F_NORMAL}
+    faults_per_class = Counter(label for _, label in eligible & exported)
+    normal_hours = sum(1 for r in rows if r["label"] == F_NORMAL) * interval / 3600
     return {
         "rows": len(rows),
         "rows_per_label": dict(sorted(Counter(r["label"] for r in rows).items())),
         "faults_per_label": {label: faults_per_class.get(label, 0) for label in catalog.FAULT_LABELS},
         "failed_runs": [r.id for r in runs if r.status != "completed"],
-        "normal_hours": normal_hours,
+        "normal_hours": round(normal_hours, 2),
         "campaigns": sorted({r.campaign for r in runs if r.campaign}),
         "run_seeds": {r.id: r.seed for r in runs},
         "meets_minimums": {

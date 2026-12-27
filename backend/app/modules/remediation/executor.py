@@ -159,23 +159,40 @@ def verify_recovery(checker: RecoveryCheck, clock: Clock) -> tuple[bool, list[di
 
 
 def _perform(
-    execution: RemediationExecution, spec: catalog.ActionSpec, actuator: RemediationActuator, clock: Clock
+    db: Session, execution: RemediationExecution, spec: catalog.ActionSpec,
+    gateway: DockerGateway, actuator: RemediationActuator, clock: Clock,
 ) -> Optional[str]:
     """Exécute l'action, avec un nombre limité de tentatives. Renvoie l'erreur, ou None."""
-    if spec.code == catalog.HEALTH_CHECK:
-        execution.attempts = 1
-        return None  # aucune action sur Docker : la vérification qui suit est le health check
-    operation = {
+    operations = {
         catalog.START: actuator.start,
         catalog.RESTART: actuator.restart,
         catalog.STOP: actuator.stop,
-    }[spec.code]
-    project = execution.container.application.compose_project or ""
+    }
     error: Optional[str] = None
     for attempt in range(1, spec.max_attempts + 1):
+        # La transition vers REMEDIATING et chaque tentative précédente sont validées en base.
+        db.expire_all()
+        incident, container = execution.incident, execution.container
+        if attempt > 1:
+            problems = service.check_preconditions(db, incident, spec, container, gateway, execution.id)
+            if problems:
+                return " ; ".join(problems)
+        if service.requires_approval(incident, catalog.risk_for(spec, container)):
+            # ACTION_APPROVED peut aussi provenir d'une ancienne politique automatique.
+            approval = execution.approval
+            if (
+                approval is None
+                or approval.status != service.APPROVED
+                or approval.decided_by_id is None
+                or approval.decided_at is None
+            ):
+                return "La politique actuelle exige une approbation explicite de l'administrateur."
         execution.attempts = attempt
+        if spec.code == catalog.HEALTH_CHECK:
+            return None  # la vérification qui suit est le health check
+        project = container.application.compose_project or ""
         try:
-            operation(execution.container.docker_id, project, spec.timeout_seconds)
+            operations[spec.code](container.docker_id, project, spec.timeout_seconds)
             return None
         except RemediationForbiddenError as exc:
             return str(exc)  # refus de sécurité : jamais retenté
@@ -183,6 +200,7 @@ def _perform(
             error = str(exc)
             _log(execution, clock, f"tentative {attempt}/{spec.max_attempts} échouée : {error}")
             if attempt < spec.max_attempts:
+                db.commit()
                 clock.sleep(2)
     return error
 
@@ -237,8 +255,11 @@ def execute(
         service.cancel(db, execution, exc.message)
         return execution
 
-    error = _perform(execution, spec, actuator, clock)
+    error = _perform(db, execution, spec, gateway, actuator, clock)
     if error:
+        if execution.attempts == 0:
+            service.cancel(db, execution, error)
+            return execution
         return _fail(db, execution, S.EXECUTION_FAILED, f"Échec de l'action : {error}", clock)
 
     execution.status = S.ACTION_EXECUTED

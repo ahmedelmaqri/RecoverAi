@@ -4,19 +4,56 @@ import json
 import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from app.core.config import get_settings
 from app.modules.chaos import catalog
 from app.modules.ml import detection_eval as D
 from app.modules.ml import diagnosis
 from app.modules.ml import evaluate as E
 from app.modules.ml import features as F
 from app.modules.ml import split as S
-from app.modules.ml.dataset import CHECK_COLUMNS, FAULT_COLUMNS, SAMPLE_COLUMNS, sibling
+from app.modules.ml.dataset import CHECK_COLUMNS, FAULT_COLUMNS, SAMPLE_COLUMNS, sibling, summarize
 
 T0 = datetime(2026, 12, 15, 0, 0, 0, tzinfo=timezone.utc)
 STEP = timedelta(seconds=15)
+
+
+def test_minimums_count_distinct_exported_faults_and_unrounded_duration(monkeypatch):
+    monkeypatch.setattr(get_settings(), "collection_interval_seconds", 15)
+    runs = [
+        SimpleNamespace(id=100 * i + j, label=label, status="completed", parameters={}, campaign="test", seed=j)
+        for i, label in enumerate(catalog.FAULT_LABELS, 1) for j in range(15)
+    ]
+    rows = [{"label": catalog.NORMAL, "run_id": None}] * 1439
+    meta = summarize(rows, runs)
+    assert meta["meets_minimums"] == {"faults_per_class": False, "normal_hours": False}
+    assert sum(meta["faults_per_label"].values()) == 0
+    rows.append(rows[0])
+    rows.extend({"label": r.label, "run_id": r.id} for r in runs)
+    rows.append(rows[-1])
+    meta = summarize(rows, runs)
+    assert meta["meets_minimums"] == {"faults_per_class": True, "normal_hours": True}
+    assert set(meta["faults_per_label"].values()) == {15}
+    runs[-1].parameters = {"wait_remediation": True}
+    runs[0].status = "failed"
+    assert sum(summarize(rows, runs)["faults_per_label"].values()) == 73
+
+
+@pytest.mark.parametrize("tp,fp,expected", [(9, 1, True), (9, 2, False), (9, 3, False), (3, 1, False)])
+def test_h1_requires_both_a_higher_f1_and_fewer_false_alerts(tp, fp, expected):
+    base = D.DetectionMetrics(tp=6, fn=4, fp=2)
+    ours = D.DetectionMetrics(tp=tp, fn=10 - tp, fp=fp)
+    assert D.h1_met(ours, base) is expected
+
+
+def test_h1_uses_unrounded_f1():
+    ours = D.DetectionMetrics(tp=100000, fp=1)
+    base = D.DetectionMetrics(tp=100000, fp=2)
+    assert ours.as_dict()["f1"] == base.as_dict()["f1"]
+    assert D.h1_met(ours, base)
 
 
 # --- découpage ---------------------------------------------------------------------

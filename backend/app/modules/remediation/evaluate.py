@@ -46,7 +46,10 @@ def fault_outcome(db: Session, run: ChaosRun) -> dict:
     recovered = next((e for e in executions if e.status == S.SERVICE_RECOVERED and _utc(e.recovered_at) <= end), None)
     return {
         "run_id": run.id,
+        "scenario": run.scenario.code,
         "label": run.label,
+        "seed": run.seed,
+        "parameters": {k: v for k, v in run.parameters.items() if k != "wait_remediation"},
         "mttd_seconds": max(0.0, round((_utc(incidents[0].detected_at) - start).total_seconds(), 1)) if incidents else None,
         "cause": diagnoses[0].cause if diagnoses else None,
         "cause_correct": bool(diagnoses) and diagnoses[0].cause == run.label,
@@ -81,12 +84,20 @@ def run(db: Session, campaign: str) -> dict:
     runs = [
         r
         for r in db.execute(select(ChaosRun).where(ChaosRun.campaign == campaign).order_by(ChaosRun.id)).scalars()
-        if r.fault_started_at and r.fault_ended_at and (r.parameters or {}).get("wait_remediation")
+        if (r.parameters or {}).get("wait_remediation")
     ]
-    if not runs:
+    completed = [r for r in runs if r.status == "completed" and r.fault_started_at and r.fault_ended_at]
+    if not completed:
         raise SystemExit(f"Aucune panne terminée avec --wait-remediation dans la campagne {campaign!r}.")
-    outcomes = [fault_outcome(db, r) for r in runs]
-    return {"campaign": campaign, "summary": summarize(outcomes), "faults": outcomes}
+    outcomes = [fault_outcome(db, r) for r in completed]
+    windows = {r.duration_seconds for r in completed}
+    return {
+        "campaign": campaign,
+        "complete": len(completed) == len(runs),
+        "window_seconds": windows.pop() if len(windows) == 1 else None,
+        "summary": summarize(outcomes),
+        "faults": outcomes,
+    }
 
 
 def main(argv: list[str] | None = None) -> None:

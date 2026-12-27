@@ -82,6 +82,61 @@ def test_policy_decides_between_automatic_and_approval(
 # --- préconditions ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("origin", ["policy", "user"])
+def test_worker_cancels_when_policy_now_requires_approval(make_lab, docker, sent, clock, seeded_users, origin):
+    lab = make_lab()
+    docker.states[DB_ID] = "exited"
+    user = seeded_users["operator"] if origin == "user" else None
+    execution = request(lab, docker, sent, lab.incident(), user=user)
+    assert execution.approval is None and sent == [execution.id]
+    lab.application.environment.auto_remediate_low_risk = False
+    lab.db.commit()
+
+    run(lab, docker, clock, execution)
+    assert not docker.calls and execution.attempts == 0
+    assert execution.status == S.CANCELLED and "approbation" in execution.error
+    assert execution.incident.status == L.INVESTIGATING
+    assert "remediation.cancelled" in audit_actions(lab.db)
+
+
+def test_worker_recalculates_risk_when_target_becomes_a_database(make_lab, docker, sent, clock):
+    lab = make_lab()
+    execution = request(lab, docker, sent, lab.incident(), catalog.RESTART, lab.api)
+    assert sent == [execution.id] and execution.risk_level == catalog.LOW
+    lab.api.image = "postgres:16"
+    lab.db.commit()
+    run(lab, docker, clock, execution)
+    assert execution.status == S.CANCELLED and not docker.calls
+
+
+def test_worker_rechecks_policy_before_retry(make_lab, docker, sent, clock):
+    lab = make_lab()
+    docker.states[DB_ID] = "exited"
+    docker.fail = 1
+    execution = request(lab, docker, sent, lab.incident())
+
+    def disable_automatic(seconds):
+        lab.application.environment.auto_remediate_low_risk = False
+        lab.db.commit()
+
+    clock.sleep = disable_automatic
+    run(lab, docker, clock, execution)
+    assert len(docker.calls) == execution.attempts == 1
+    assert execution.status == S.EXECUTION_FAILED and "approbation" in execution.error
+
+
+def test_worker_accepts_explicit_approval_under_strict_policy(make_lab, docker, sent, clock, seeded_users):
+    lab = make_lab()
+    lab.application.environment.auto_remediate_low_risk = False
+    lab.db.commit()
+    docker.states[DB_ID] = "exited"
+    execution = request(lab, docker, sent, lab.incident())
+    service.approve(lab.db, execution.approval.id, seeded_users["admin"], None, docker, sent.append)
+    run(lab, docker, clock, execution)
+    assert execution.status == S.SERVICE_RECOVERED
+    assert docker.calls == [("start", DB_ID)]
+
+
 def _not_validated(lab, docker):
     lab.application.status = ApplicationStatus.INACTIVE
 

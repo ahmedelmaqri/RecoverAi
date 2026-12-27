@@ -19,7 +19,8 @@ export function ResultsPage() {
           <p className="lead">Évalué le {date(e.evaluated_at)} sur des pannes que le modèle n'a jamais vues.</p>
           <Section title="Détection des pannes">
             <p className={`verdict ${e.detection.h1_met ? "ok" : "bad"}`}>
-              {e.detection.h1_met ? "Hypothèse H1 atteinte." : `Hypothèse H1 non atteinte : RecoverAI détecte ${e.detection.recoverai.tp} pannes sur ${e.detection.recoverai.tp + e.detection.recoverai.fn} (seuils fixes : ${e.detection.b1_fixed_thresholds.tp}), mais avec ${e.detection.recoverai.fp} fausses alertes (seuils fixes : ${e.detection.b1_fixed_thresholds.fp}).`}
+              Hypothèse H1 {e.detection.h1_met ? "atteinte" : "non atteinte"}.
+              RecoverAI doit obtenir un F1 supérieur et produire moins de fausses alertes que les seuils fixes.
             </p>
             <DetectionTable ours={e.detection.recoverai} base={e.detection.b1_fixed_thresholds} />
           </Section>
@@ -119,7 +120,10 @@ function Recovery({ summary, b0 }: { summary: NonNullable<Results["recovery"]>["
           </tbody>
         </table>
       </div>
-      <p className="muted small">Du début de la panne au rétablissement vérifié. {!b0 && " La comparaison avec le redémarrage automatique de Docker (B0, hypothèse H3) n'est pas encore mesurée."}</p>
+      <p className="muted small">
+        Le MTTR mesure le délai moyen entre le début de la panne et le rétablissement vérifié.
+        {!b0 && " H3 non évaluée. Aucune campagne Docker (B0) terminée et comparable à cette campagne RecoverAI n’a été trouvée."}
+      </p>
       {b0 && <Comparison ours={summary} b0={b0} />}
     </Section>
   );
@@ -132,15 +136,19 @@ function Comparison({ ours, b0 }: { ours: NonNullable<Results["recovery"]>["summ
   const labels = Object.keys(ours).filter((label) => label !== "TOTAL" && ours[label].faults > 0 && base[label]?.faults > 0);
   // Critère du cahier : sur une base arrêtée, RecoverAI rétablit le service et « restart: always » échoue.
   const db = labels.includes(DB) ? { ours: ours[DB], base: base[DB] } : null;
-  const met = db !== null && db.ours.not_recovered === 0 && db.base.recovered === 0;
+  const met = db && db.ours.recovered === db.ours.faults && db.base.recovered === 0;
   const time = (v: number | null) => (v === null ? "—" : `${number(v)}\u00a0s`);
   return (
     <>
       <h3>Face au redémarrage automatique de Docker</h3>
-      <p className={`verdict ${met ? "ok" : "bad"}`}>
-        Hypothèse H3 {met ? "atteinte" : "non atteinte"}
-        {db && ` : base arrêtée rétablie ${db.ours.recovered} fois sur ${db.ours.faults} par RecoverAI, ${db.base.recovered} fois sur ${db.base.faults} par Docker seul`}.
-      </p>
+      {db ? (
+        <p className={`verdict ${met ? "ok" : "bad"}`}>
+          Hypothèse H3 {met ? "atteinte" : "non atteinte"}. Après l’arrêt de la base de données,
+          RecoverAI a rétabli le service {db.ours.recovered} fois sur {db.ours.faults} et Docker seul {db.base.recovered} fois sur {db.base.faults}.
+        </p>
+      ) : (
+        <p className="muted">H3 non évaluée. Les campagnes ne comportent aucun arrêt de la base de données.</p>
+      )}
       <div className="scroll">
         <table>
           <thead><tr><th>Panne</th><th className="num">RecoverAI</th><th className="num">MTTR</th><th className="num">Docker seul</th><th className="num">MTTR</th></tr></thead>
@@ -158,7 +166,7 @@ function Comparison({ ours, b0 }: { ours: NonNullable<Results["recovery"]>["summ
         </table>
       </div>
       <p className="muted small">
-        Mêmes pannes, observées {number(b0.window_seconds / 60, 0)} minutes au plus. Le MTTR ne compte que les pannes rétablies : les deux totaux ne portent donc pas sur les mêmes pannes.
+        Mêmes pannes, observées {number(b0.window_seconds / 60, 0)} minutes au plus. Le calcul du MTTR exclut les pannes non rétablies.
       </p>
     </>
   );

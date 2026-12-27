@@ -1,0 +1,66 @@
+.user-filters { display: flex; align-items: center; gap: .75rem; margin-bottom: 1.2rem; }
+.user-search { position: relative; flex: 1; min-width: 0; }
+.user-search svg { position: absolute; left: .8rem; top: 50%; transform: translateY(-50%); color: var(--soft); pointer-events: none; }
+.user-search input[type=search] { width: 100%; padding-left: 2.5rem; }
+.user-list th:last-child { width: 5rem; }
+.user-list td { padding-block: 1rem; }
+.user-list time { white-space: nowrap; }
+.user-name { display: flex; align-items: center; gap: .85rem; overflow-wrap: anywhere; }
+.user-name .avatar { flex: none; }
+.user-name div span { display: block; font-size: .86rem; color: var(--soft); margin-top: .08rem; }
+.user-name small { color: var(--act); font-weight: 550; }
+.user-role.operator { color: var(--act); }
+.user-role.admin { color: color-mix(in srgb, var(--purple) 72%, var(--ink)); }
+.user-list .pager { border-top: 1px solid var(--line); padding-top: 1rem; font-size: .9rem; }
+.user-list .pager span { margin-right: auto; }
+.account-menu { position: relative; width: max-content; margin: auto; }
+.account-menu [aria-expanded=true] { color: var(--act); background: var(--tint); }
+.account-options {
+  position: absolute; right: 0; z-index: 3; width: min(18rem, 80vw); max-height: 45dvh; overflow: auto;
+  padding: .4rem; border: 1px solid var(--line); border-radius: 12px; background: var(--sheet); box-shadow: 0 8px 30px #0a163924;
+}
+.account-options.above { bottom: calc(100% + .25rem); }
+.account-options.below { top: calc(100% + .25rem); }
+.account-options button {
+  display: flex; align-items: center; gap: .65rem; padding: .65rem; width: 100%;
+  font: inherit; font-weight: 510; color: var(--ink); background: none; border: none; border-radius: 7px; text-align: left;
+}
+.account-options button:hover:enabled { background: var(--page); }
+.account-options .remove { color: var(--bad); }
+.account-options button:disabled { color: var(--soft); opacity: .65; cursor: not-allowed; }
+.account-options small { display: block; color: var(--soft); padding: .65rem; border-top: 1px solid var(--line); }
+.account-success { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin-top: 1rem; color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--sheet)); padding: .5rem 1rem; border-radius: 10px; overflow-wrap: anywhere; }
+.account-success button { margin-left: auto; color: inherit; }
+
+dialog.account-dialog {
+  inset: 0; margin: auto; width: min(30rem, calc(100vw - 2rem)); height: fit-content; max-height: 92dvh;
+  border-radius: var(--radius); box-shadow: 0 16px 64px #0a163936; overflow-wrap: anywhere;
+}
+.account-dialog form { padding: 1.4rem; }
+.account-dialog header { justify-content: space-between; gap: 0; margin-bottom: .8rem; }
+.account-dialog h2 { flex: 1; }
+.account-dialog fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.account-target { background: var(--page); border-radius: 8px; padding: .7rem; margin-bottom: 1rem; }
+.account-dialog label:first-child { margin-top: 0; }
+.account-dialog label :is(input,select) { display: block; width: 100%; margin-top: .35rem; font-weight: 430; }
+.account-dialog input:read-only { background: var(--page); color: var(--soft); }
+.account-dialog footer { justify-content: flex-end; margin-top: 1.4rem; }
+@media (max-width: 780px), (min-width: 961px) and (max-width: 1050px) {
+  .user-filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem; }
+  .user-filters select { font-size: .86rem; padding-inline: .35rem; }
+  .user-search { grid-column: 1 / -1; }
+  .user-list table, .user-list tbody { display: block; }
+  .user-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .user-list tbody tr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding: 1rem 0; gap: .65rem; }
+  .user-list tbody tr td { padding: 0; }
+  .user-list td:first-child { grid-column: 1 / 3; }
+  .user-list td:nth-child(4) { grid-column: 1 / -1; font-size: .82rem; }
+  .user-list time::before { content: "Créé le "; }
+  .user-list td:last-child { grid-area: 1 / 3; }
+  .user-list .pager { margin-top: 0; }
+}
+@media (max-width: 550px) {
+  .section.user-list { padding: 1rem; }
+  .user-list .pager span { flex-basis: 100%; text-align: center; }
+  .account-dialog form { padding: 1rem; }
+}

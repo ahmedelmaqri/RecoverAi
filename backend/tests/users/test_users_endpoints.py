@@ -45,6 +45,30 @@ async def test_list_users_rejects_invalid_limit(client: AsyncClient, admin_heade
     assert response.status_code == 422
 
 
+async def test_user_filters_run_before_pagination_and_counts_stay_global(client, admin_headers):
+    payload = {**NEW_USER, "full_name": "Inès 100%", "role": "admin", "is_active": False}
+    created = await client.post("/api/v1/users", json=payload, headers=admin_headers)
+    assert created.status_code == 201
+    for query in ["  INès  ", "CAROL@", "%"]:
+        params = {"q": query, "limit": 1}
+        page = (await client.get("/api/v1/users", params=params, headers=admin_headers)).json()
+        assert page["total"] == 1 and page["items"] == [created.json()]
+        assert page["counts"] == {"total": 3, "active": 2, "active_admins": 1}
+
+    for role, active, expected in [("admin", False, 1), ("operator", False, 0), ("admin", True, 1)]:
+        params = {"role": role, "is_active": active, "q": "recoverai"}
+        page = (await client.get("/api/v1/users", params=params, headers=admin_headers)).json()
+        assert page["total"] == len(page["items"]) == expected
+        assert all(u["is_active"] is active and u["role"] == role for u in page["items"])
+        assert page["counts"] == {"total": 3, "active": 2, "active_admins": 1}
+
+
+async def test_invalid_user_filters_are_rejected(client, admin_headers):
+    for params in [{"role": "unknown"}, {"is_active": "maybe"}, {"q": "x" * 256}]:
+        response = await client.get("/api/v1/users", params=params, headers=admin_headers)
+        assert response.status_code == 422
+
+
 async def test_create_user_normalizes_email_and_hashes_password(
     client: AsyncClient, admin_headers, db_session: Session
 ):

@@ -269,6 +269,13 @@ tr:last-child td { padding-bottom: .5rem; }
 .account div { flex: 1; min-width: 0; }
 .account b { display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account small { display: block; font-size: .8rem; color: var(--soft); }
+@media (min-width: 961px) and (max-height: 920px) {
+  .sidebar { padding-top: 1.3rem; }
+  .sidebar nav { padding-bottom: .75rem; }
+  .sidebar nav h2 { margin-block: 1.3rem .5rem; }
+  .sidebar nav a { padding-block: .6rem; margin-bottom: .15rem; }
+  .sidebar .account { margin-top: .5rem; padding-block: .9rem; }
+}
 .avatar { border-radius: 50%; background: var(--tint); color: var(--act); padding: .15rem; width: 37px; height: 37px; display: grid; place-items: center; font-size: .87rem; font-weight: 650; }
 .icon-btn { padding: .5rem; justify-content: center; flex-shrink: 0; }
 .mobile-top { display: none; }

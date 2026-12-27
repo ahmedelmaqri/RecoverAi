@@ -7,13 +7,13 @@ Garde-fous (cahier des charges §5.1) :
 """
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import ConflictException, ResourceNotFoundException
 from app.core.security import hash_password
 from app.database.models import Role, User
-from app.modules.users.schemas import UserCreate, UserUpdate
+from app.modules.users.schemas import RoleName, UserCounts, UserCreate, UserUpdate
 
 logger = logging.getLogger("recoverai.users")
 
@@ -40,16 +40,40 @@ def _is_active_admin(user: User) -> bool:
     return user.is_active and user.role is not None and user.role.name == ADMIN_ROLE
 
 
-def list_users(db: Session, limit: int, offset: int) -> tuple[list[User], int]:
-    total = db.execute(select(func.count(User.id))).scalar_one()
+def list_users(
+    db: Session, limit: int, offset: int, q: str = "", role: RoleName | None = None, is_active: bool | None = None,
+) -> tuple[list[User], int, UserCounts]:
+    filters = []
+    if term := q.strip():
+        filters.append(or_(
+            User.email.icontains(term, autoescape=True),
+            User.full_name.icontains(term, autoescape=True),
+        ))
+    if role:
+        filters.append(Role.name == role)
+    if is_active is not None:
+        filters.append(User.is_active.is_(is_active))
+
+    count = func.count(User.id)
+    total, active, active_admins, matched = db.execute(
+        select(
+            count,
+            count.filter(User.is_active),
+            count.filter(User.is_active, Role.name == ADMIN_ROLE),
+            count.filter(*filters) if filters else count,
+        ).join(User.role)
+    ).one()
     stmt = (
         select(User)
+        .join(User.role)
+        .where(*filters)
         .options(selectinload(User.role))
         .order_by(User.id)
         .limit(limit)
         .offset(offset)
     )
-    return list(db.execute(stmt).scalars()), total
+    counts = UserCounts(total=total, active=active, active_admins=active_admins)
+    return list(db.execute(stmt).scalars()), matched, counts
 
 
 def get_user(db: Session, user_id: int) -> User:

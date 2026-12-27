@@ -1,15 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.core.pagination import Page, PaginationParams
+from app.core.pagination import PaginationParams
 from app.core.permissions import require_admin
 from app.database import get_db
 from app.database.models import User
 from app.modules.audit import service as audit
 from app.modules.users import service
-from app.modules.users.schemas import UserCreate, UserResponse, UserUpdate
+from app.modules.users.schemas import RoleName, UserCreate, UserPage, UserResponse, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -29,14 +29,18 @@ def _to_response(user: User) -> UserResponse:
     )
 
 
-@router.get("", response_model=Page[UserResponse], summary="Lister les utilisateurs")
+@router.get("", response_model=UserPage, summary="Lister les utilisateurs")
 def list_users(
     _: AdminUser,
     db: DbSession,
     pagination: Annotated[PaginationParams, Depends()],
-) -> Page[UserResponse]:
-    users, total = service.list_users(db, pagination.limit, pagination.offset)
-    return Page[UserResponse](
+    q: Annotated[str, Query(max_length=255)] = "",
+    role: RoleName | None = None,
+    is_active: bool | None = None,
+) -> UserPage:
+    users, total, counts = service.list_users(db, pagination.limit, pagination.offset, q, role, is_active)
+    return UserPage(
+        counts=counts,
         items=[_to_response(u) for u in users],
         total=total,
         limit=pagination.limit,

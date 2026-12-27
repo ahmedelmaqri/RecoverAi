@@ -41,6 +41,7 @@ from app.modules.incidents.service import change_status
 from app.modules.ml import dataset
 from app.modules.ml import features as F
 from app.modules.monitoring.collector import LOG_PATTERNS
+from app.modules.monitoring.logs import safe_message
 from app.modules.remediation import catalog
 
 logger = logging.getLogger("recoverai.diagnosis")
@@ -202,7 +203,7 @@ def _log_excerpts(containers: list[Container], gateway: Optional[DockerGateway],
         except Exception:  # noqa: BLE001 - les extraits sont un complément, jamais bloquants
             continue
         matching = [line for line in logs.splitlines() if any(p.search(line) for p in LOG_PATTERNS.values())]
-        lines += [f"{container.name}: {line.strip()[:200]}" for line in matching[-MAX_LOG_LINES:]]
+        lines += [f"{container.name}: {safe_message(line)[:200]}" for line in matching[-MAX_LOG_LINES:]]
     return lines
 
 

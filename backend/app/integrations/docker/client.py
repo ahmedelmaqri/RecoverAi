@@ -75,6 +75,10 @@ class DockerGateway(Protocol):
         """Logs stdout/stderr produits depuis `since`."""
         ...
 
+    def tail_logs(self, docker_id: str, limit: int) -> str:
+        """Dernières lignes horodatées sans ouvrir de flux permanent."""
+        ...
+
 
 def _format_ports(raw_ports: Optional[dict[str, Any]]) -> list[str]:
     """{"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8000"}]} → ["0.0.0.0:8000->8000/tcp"]."""
@@ -189,6 +193,16 @@ class SdkDockerGateway:
             raw = self._get(docker_id).logs(stdout=True, stderr=True, since=since, timestamps=False)
         except DockerException as exc:
             raise DockerUnavailableError(f"Lecture des logs impossible : {exc}") from exc
+        return raw.decode("utf-8", errors="replace")
+
+    def tail_logs(self, docker_id: str, limit: int) -> str:
+        from docker.errors import DockerException
+        from requests.exceptions import RequestException
+
+        try:
+            raw = self._get(docker_id).logs(stdout=True, stderr=True, tail=limit, timestamps=True, follow=False)
+        except (DockerException, RequestException) as exc:
+            raise DockerUnavailableError("Lecture des logs impossible.") from exc
         return raw.decode("utf-8", errors="replace")
 
     def close(self) -> None:

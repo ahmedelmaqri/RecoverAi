@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
 const paths = {
+  settings: "M3 6h3m4 0h11M3 18h11m4 0h3M8 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M16 16a2 2 0 1 0 0 4 2 2 0 1 0 0-4M3 12h7m4 0h7M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4",
   users: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 6.5 M17 14a5 5 0 0 1 5 5v2",
   more: "M12 5h.01M12 12h.01M12 19h.01 M12.8 5a.8.8 0 1 1-1.6 0 .8.8 0 1 1 1.6 0 M12.8 12a.8.8 0 1 1-1.6 0 .8.8 0 1 1 1.6 0 M12.8 19a.8.8 0 1 1-1.6 0 .8.8 0 1 1 1.6 0",
   edit: "M14 6l4 4M4 16 17 3l4 4L8 20l-5 1z",
@@ -52,13 +53,18 @@ export function Brand() {
   return <span className="brand"><img src="/pulse.svg" alt="" width="35" height="35" />Recover<span>AI</span></span>;
 }
 
+function watchTheme(listener: () => void) {
+  window.addEventListener("recoverai:theme", listener);
+  return () => window.removeEventListener("recoverai:theme", listener);
+}
+
 export function ThemeButton() {
-  const [dark, setDark] = useState(document.documentElement.dataset.theme === "dark");
+  const dark = useSyncExternalStore(watchTheme, () => document.documentElement.dataset.theme === "dark");
   const label = dark ? "Mode clair" : "Mode sombre";
-  return <button className="theme-button" title={label} aria-label={label} onClick={() => {
+  return <button type="button" className="theme-button" title={label} aria-label={label} onClick={() => {
     const theme = dark ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("recoverai.theme", theme);
-    setDark(!dark);
+    window.dispatchEvent(new Event("recoverai:theme"));
   }}><Icon name={dark ? "sun" : "moon"} /><span>{label}</span></button>;
 }

@@ -45,6 +45,14 @@ class Timeline:
     checks: list[HealthCheckResult]  # health checks de lab-api, triés
     faults: list[F.Fault]
     interval_seconds: float
+    collection_history: list[dict] = field(default_factory=list)
+
+
+def interval_at(t: datetime, history: list[dict], default: float) -> float:
+    if not history:
+        return default
+    index = bisect_right(history, t, key=lambda change: datetime.fromisoformat(change["at"]))
+    return history[index - 1]["after"] if index else history[0]["before"]
 
 
 def _parse_t(value: str) -> datetime:
@@ -283,12 +291,12 @@ def evaluate(alerts: list[TimedAlert], timeline: Timeline, split: dict[str, str]
         metrics.fp += 1
 
     api_times = [s.collected_at for s in timeline.samples.get(catalog.API_SERVICE, [])]
-    normal_samples = sum(
-        1
+    normal_seconds = sum(
+        interval_at(t, timeline.collection_history, timeline.interval_seconds)
         for t in api_times
         if not any(f.start <= t <= fault_segment_end(f) for f in all_faults) and split.get(normal_group(t)) in subset
     )
-    metrics.normal_hours = normal_samples * timeline.interval_seconds / 3600
+    metrics.normal_hours = normal_seconds / 3600
     return metrics
 
 

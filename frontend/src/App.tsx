@@ -2,7 +2,7 @@ import { useNotifications } from "./components/Notifications";
 import { Brand, Icon, ThemeButton, type IconName } from "./components/Brand";
 import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router-dom";
-import { get, post, session, SESSION_EXPIRED, type Approval, type Page, type User } from "./api";
+import { get, post, session, SESSION_EXPIRED, type Approval, type Page, type Preferences, type User } from "./api";
 import { Loading } from "./components/ui";
 import { useApi, UserContext } from "./hooks";
 import { Infrastructure } from "./pages/Infrastructure";
@@ -17,6 +17,8 @@ import { Logs } from "./pages/Logs";
 import { Overview } from "./pages/Overview";
 import { ResultsPage } from "./pages/ResultsPage";
 import { Users } from "./pages/Users";
+import { Environments } from "./pages/Environments";
+import { Settings } from "./pages/Settings";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -50,7 +52,8 @@ export default function App() {
 
 function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => void; onUserChange: (user: User) => void }) {
   const admin = user.role === "admin";
-  const { bell, center } = useNotifications();
+  const preferences = useApi<Preferences>("/settings", 15000);
+  const { bell, center } = useNotifications(preferences.data?.notifications_enabled ?? true);
   const pending = useApi<Page<Approval>>(admin ? "/approvals?status=PENDING&limit=1" : null, 2000);
   const waiting = pending.data?.total ?? 0;
   const menu = useRef<HTMLDialogElement>(null);
@@ -73,11 +76,11 @@ function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => v
       <h2>Analyse</h2>
       {item("/pannes", "lab", "Pannes de test")}
       {item("/resultats", "chart", "Résultats")}
-      {admin && <>
-        <h2>Administration</h2>
-        {item("/utilisateurs", "users", "Utilisateurs")}
-        {item("/audit", "audit", "Journal d’audit")}
-      </>}
+      <h2>{admin ? "Administration" : "Configuration"}</h2>
+      {admin && item("/utilisateurs", "users", "Utilisateurs")}
+      {item("/environnements", "server", "Environnements")}
+      {admin && item("/parametres", "settings", "Paramètres")}
+      {admin && item("/audit", "audit", "Journal d’audit")}
     </nav>
   );
   const account = (
@@ -109,16 +112,18 @@ function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => v
       {center}
       <main className="page">
         <Routes>
-          <Route path="/" element={<Overview />} />
+          <Route path="/" element={<Overview preferences={preferences.data} />} />
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/incidents/:id" element={<IncidentPage />} />
           <Route path="/approbations" element={admin ? <Approvals /> : <Navigate to="/" replace />} />
-          <Route path="/infrastructure" element={<Infrastructure />} />
+          <Route path="/infrastructure" element={<Infrastructure interval={preferences.data?.collection_interval_seconds} />} />
           <Route path="/logs" element={admin ? <Logs /> : <Navigate to="/" replace />} />
           <Route path="/applications" element={<Applications />} />
           <Route path="/pannes" element={<Faults />} />
           <Route path="/resultats" element={<ResultsPage />} />
           <Route path="/utilisateurs" element={admin ? <Users onUserChange={onUserChange} /> : <Navigate to="/" replace />} />
+          <Route path="/environnements" element={<Environments />} />
+          <Route path="/parametres" element={admin ? <Settings {...preferences} /> : <Navigate to="/" replace />} />
           <Route path="/audit" element={admin ? <Audit /> : <Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

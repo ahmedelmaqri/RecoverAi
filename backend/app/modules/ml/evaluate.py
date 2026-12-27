@@ -217,12 +217,15 @@ def run(dataset: Path, out_dir: Path, seed: int) -> dict:
     rules_report = diagnosis_report(y_true, rules_pred)
 
     # Détection
+    meta_file = sibling(dataset, ".meta.json")
+    meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
     timeline = D.load_timeline(
         sibling(dataset, ".samples.csv"),
         sibling(dataset, ".checks.csv"),
         sibling(dataset, ".faults.csv"),
-        settings.collection_interval_seconds,
+        meta.get("collection_interval_seconds", settings.collection_interval_seconds),
     )
+    timeline.collection_history = meta.get("collection_history", [])
     rules = D.rule_alerts(timeline)
     replay = D.ZScoreReplay(timeline, settings.baseline_min_samples, settings.baseline_ready_samples)
     k, m, grid = D.tune(replay, rules, timeline, assignment)

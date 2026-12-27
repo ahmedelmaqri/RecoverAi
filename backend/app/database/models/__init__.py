@@ -7,6 +7,7 @@ from app.database.models.container import Container
 from app.database.models.environment import Environment
 from app.database.models.incident import Alert, Incident, IncidentEvent, NotificationRead
 from app.database.models.metrics import HealthCheckResult, MetricSample
+from app.database.models.platform import PlatformSettings
 from app.database.models.remediation import (
     Approval,
     Diagnosis,
@@ -23,6 +24,7 @@ __all__ = [
     "Role",
     "User",
     "Environment",
+    "PlatformSettings",
     "Application",
     "ApplicationStatus",
     "Container",

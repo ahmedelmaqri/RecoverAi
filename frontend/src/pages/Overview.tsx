@@ -1,28 +1,34 @@
+import { freshnessMs } from "../topology";
 import { useState } from "react";
 import { Icon } from "../components/Brand";
 import { Resources } from "../components/Resources";
 import { Link } from "react-router-dom";
-import type { Application, Incident, Overview as Row, Page, Remediation } from "../api";
+import type { Application, Incident, Overview as Row, Page, Preferences, Remediation } from "../api";
 import { Empty, Loading, Problem, Section, Status } from "../components/ui";
 import { useApi, useAction, useNow, useUser } from "../hooks";
 import { type Tone, BASELINE, CONTAINER_STATE, date, duration, time, ENVIRONMENT, INCIDENT_STATUS, number, REMEDIATION_STATUS } from "../labels";
 
-const STALE_MS = 60_000;
-
-function state(row: Row, now: number): [string, Tone] {
+function state(row: Row, now: number, staleMs: number): [string, Tone] {
   const sample = row.latest_sample;
   const check = row.latest_health_check;
   if (!sample) return ["Pas de mesure", "idle"];
-  if (now - Date.parse(sample.collected_at) > STALE_MS) return ["Mesure ancienne", "warn"];
+  if (now - Date.parse(sample.collected_at) > staleMs) return ["Mesure ancienne", "warn"];
   if (sample.status === "error" || !sample.state) return ["Échec de collecte", "warn"];
   if (sample.state !== "running") return CONTAINER_STATE[sample.state] ?? ["Inconnu", "idle"];
   if (sample.health === "unhealthy" || check?.success === false) return ["En marche, ne répond pas", "bad"];
-  if (check && now - Date.parse(check.checked_at) > STALE_MS) return ["Contrôle ancien", "warn"];
+  if (check && now - Date.parse(check.checked_at) > staleMs) return ["Contrôle ancien", "warn"];
   if (sample.status !== "ok") return ["Mesure partielle", "warn"];
   return CONTAINER_STATE.running;
 }
 
-export function Overview() {
+function usage(value: number | null | undefined, threshold: number) {
+  if (value == null) return "—";
+  const label = number(value) + " %";
+  return value > threshold ? <span className="status warn" title={"Seuil dépassé (" + threshold + " %)"}>{label}</span> : label;
+}
+
+export function Overview({ preferences }: { preferences: Preferences | null }) {
+  const staleMs = freshnessMs(preferences?.collection_interval_seconds);
   const user = useUser();
   const [revision, setRevision] = useState(0);
   const refresh = useAction();
@@ -38,10 +44,10 @@ export function Overview() {
   const validated = apps.data.items.filter((a) => a.status === "VALIDATED");
   const pending = apps.data.items.filter((a) => a.status === "PENDING");
   const count = open.data.total;
-  const stale = (stamp: string) => now - Date.parse(stamp) > STALE_MS;
+  const stale = (stamp: string) => now - Date.parse(stamp) > staleMs;
   const delayed = rows.data.filter(r => !r.latest_sample || stale(r.latest_sample.collected_at));
   const latest = Math.max(0, ...rows.data.map(r => Date.parse(r.latest_sample?.collected_at ?? "") || 0));
-  const healthy = rows.data.filter(r => state(r, now)[1] === "ok");
+  const healthy = rows.data.filter(r => state(r, now, staleMs)[1] === "ok");
   const latencies = rows.data.flatMap(r => {
     const c = r.latest_health_check;
     return c?.success && !stale(c.checked_at) && c.latency_ms != null ? [c.latency_ms] : [];
@@ -129,9 +135,9 @@ export function Overview() {
                         return (
                           <tr key={c.container_id}>
                             <td><span className="container-name"><Icon name="box" size={17} />{c.name}</span></td>
-                            <td data-label="État"><Status value={state(c, now)} /></td>
-                            <td data-label="Processeur" className="num">{s?.cpu_percent == null ? "—" : `${number(s.cpu_percent)} %`}</td>
-                            <td data-label="Mémoire" className="num">{s?.memory_percent == null ? "—" : `${number(s.memory_percent)} %`}</td>
+                            <td data-label="État"><Status value={state(c, now, staleMs)} /></td>
+                            <td data-label="Processeur" className="num">{usage(s?.cpu_percent, preferences?.cpu_threshold ?? 90)}</td>
+                            <td data-label="Mémoire" className="num">{usage(s?.memory_percent, preferences?.memory_threshold ?? 90)}</td>
                             <td data-label="Réponse" className="num">{!check || stale(check.checked_at) ? "—" : !check.success ? "Échec" : check.latency_ms == null ? "—" : `${number(check.latency_ms, 0)} ms`}</td>
                             <td data-label="Référence" className="muted">{BASELINE[c.baseline_state].replace("Référence ", "").replace(/^./, (l) => l.toUpperCase())}</td>
                           </tr>

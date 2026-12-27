@@ -11,7 +11,7 @@ jamais passer en automatique (vérifié ici et par une contrainte CHECK en base)
 import logging
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import ConflictException, ResourceNotFoundException
 from app.database.models import Environment
@@ -30,7 +30,8 @@ def policy_for(environment: Environment) -> RemediationPolicy:
 
 
 def list_environments(db: Session) -> list[Environment]:
-    return list(db.execute(select(Environment).order_by(Environment.id)).scalars())
+    stmt = select(Environment).options(selectinload(Environment.applications)).order_by(Environment.id)
+    return list(db.scalars(stmt))
 
 
 def get_environment(db: Session, environment_id: int) -> Environment:
@@ -53,7 +54,8 @@ def update_environment(db: Session, environment: Environment, data: EnvironmentU
     if changes.get("auto_remediate_low_risk") is not None:
         environment.auto_remediate_low_risk = changes["auto_remediate_low_risk"]
 
-    db.commit()
+    # Le routeur valide la politique et sa trace d'audit dans la même transaction.
+    db.flush()
     db.refresh(environment)
     logger.info("Environnement %s modifié (champs : %s).", environment.name, ", ".join(sorted(changes)))
     return environment

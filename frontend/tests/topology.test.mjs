@@ -91,3 +91,10 @@ test("place aussi les services isolés et les cycles", () => {
   assert.equal(positions.size, 3);
   assert.notDeepEqual(positions.get("a"), positions.get("b"));
 });
+
+test("la carte conserve les mesures récentes quand la collecte passe à une minute", () => {
+  const { app, rows } = lab();
+  const current = topology(app, rows, now + 61_000, 60);
+  assert.deepEqual(current.nodes.map(n => n.status), topology(app, rows, now).nodes.map(n => n.status));
+  assert.ok(topology(app, rows, now + 121_000, 60).nodes.every(n => n.status[1] === "idle"));
+});

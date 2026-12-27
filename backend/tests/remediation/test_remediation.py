@@ -275,6 +275,19 @@ def test_action_success_is_not_recovery(make_lab, docker, sent, clock):
     assert "http" in execution.error
 
 
+def test_recovery_obeys_updated_timeout(make_lab, docker, sent, clock):
+    from app.database.models import PlatformSettings
+
+    lab = make_lab()
+    lab.db.add(PlatformSettings(id=1, overrides={"remediation_verify_seconds": 17}))
+    lab.db.commit()
+    docker.api_answers = False
+    execution = request(lab, docker, sent, lab.incident(), catalog.RESTART, lab.api)
+    run(lab, docker, clock, execution)
+    assert execution.status == S.RECOVERY_FAILED
+    assert clock.slept == 17
+
+
 def test_new_critical_errors_block_recovery(make_lab, docker, sent, clock):
     lab = make_lab()
     docker.logs = "ERROR: connexion perdue\n"

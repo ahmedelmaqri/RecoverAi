@@ -378,7 +378,7 @@ def test_celery_schedule_and_tasks():
     from app.workers.celery_app import celery_app
 
     schedule = celery_app.conf.beat_schedule
-    assert schedule["collect-metrics"]["schedule"] == 15.0
+    assert schedule["collect-metrics"]["schedule"].run_every.total_seconds() == 15.0
     assert schedule["collect-metrics"]["task"] == "recoverai.collect_metrics"
     assert schedule["discover-containers"]["schedule"] == 300.0
     assert schedule["purge-old-metrics"]["schedule"] == 86400.0

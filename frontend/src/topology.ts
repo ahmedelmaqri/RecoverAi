@@ -16,21 +16,23 @@ export type Edge = {
   evidence: "traffic" | "compose" | "up" | "down" | "unknown";
 };
 
-export const fresh = (stamp: string, now: number) => Math.abs(now - Date.parse(stamp)) <= 60_000;
+export const freshnessMs = (intervalSeconds = 15) => Math.max(60_000, 2_000 * intervalSeconds);
+export const fresh = (stamp: string, now: number, intervalSeconds = 15) =>
+  Math.abs(now - Date.parse(stamp)) <= freshnessMs(intervalSeconds);
 
-function health(row: Overview | undefined, now: number): Node["status"] {
+function health(row: Overview | undefined, now: number, interval: number): Node["status"] {
   const s = row?.latest_sample;
   const check = row?.latest_health_check;
   if (!s) return ["En attente", "idle"];
-  if (!fresh(s.collected_at, now)) return ["Mesure ancienne", "idle"];
+  if (!fresh(s.collected_at, now, interval)) return ["Mesure ancienne", "idle"];
   if (s.status === "error" || !s.state) return ["Sans mesure", "idle"];
   if (s.state !== "running") return CONTAINER_STATE[s.state] ?? ["État inconnu", "idle"];
-  if (check && fresh(check.checked_at, now)) {
+  if (check && fresh(check.checked_at, now, interval)) {
     if (Object.values(check.dependencies ?? {}).some(v => v === "down")) return ["Impacté", "warn"];
     if (!check.success) return ["Indisponible", "bad"];
   }
   if (s.health === "unhealthy") return ["Indisponible", "bad"];
-  if (check && !fresh(check.checked_at, now)) return ["Contrôle ancien", "idle"];
+  if (check && !fresh(check.checked_at, now, interval)) return ["Contrôle ancien", "idle"];
   if (s.status !== "ok" || s.health === "starting") return ["À vérifier", "idle"];
   return ["Opérationnel", "ok"];
 }
@@ -42,7 +44,7 @@ function kind(c: Container): Node["kind"] {
 
 /** Une application à la fois. Les relations Compose décrivent la configuration,
  * seuls les contrôles récents peuvent attester une panne de dépendance. */
-export function topology(app: ApplicationDetail, rows: Overview[], now: number) {
+export function topology(app: ApplicationDetail, rows: Overview[], now: number, interval = 15) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   if (app.status !== "VALIDATED") return { nodes, edges };
@@ -61,7 +63,7 @@ export function topology(app: ApplicationDetail, rows: Overview[], now: number) 
     const service = c.service_name || c.name;
     const name = services.get(service)!.length > 1 ? c.name : service;
     nodes.push({ id, name, kind: kind(c), container: c, row,
-      status: c.is_monitored ? health(row, now) : ["Non surveillé", "idle"] });
+      status: c.is_monitored ? health(row, now, interval) : ["Non surveillé", "idle"] });
 
     const source = c.labels["recoverai.traffic-source"]?.trim();
     if (source && services.has(source)) {
@@ -85,7 +87,7 @@ export function topology(app: ApplicationDetail, rows: Overview[], now: number) 
       const targets = services.get(dep) ?? containers.filter(other => other.name === dep);
       const value = deps.get(dep);
       // Le contrôle d'un service répliqué ne désigne pas une réplique précise.
-      const observed = check && fresh(check.checked_at, now) && targets.length === 1;
+      const observed = check && fresh(check.checked_at, now, interval) && targets.length === 1;
       for (const target of targets) {
         if (target.id === c.id) continue;
         const evidence = observed && (value === "up" || value === "down") ? value

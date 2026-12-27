@@ -29,7 +29,7 @@ function Notice({ item, visit }: { item: IncidentNotice; visit: () => void }) {
   </Link>;
 }
 
-export function useNotifications() {
+export function useNotifications(enabled = true) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -47,9 +47,10 @@ export function useNotifications() {
   useEffect(() => {
     if (!latest.data) return;
     if (toast && latest.data.items.some(n => n.id === toast.id && n.read)) setToast(undefined);
-    if (newest && last.current !== undefined && newest.id > last.current && !newest.read && !open) setToast(newest);
+    if (!enabled && toast) setToast(undefined);
+    if (enabled && newest && last.current !== undefined && newest.id > last.current && !newest.read && !open) setToast(newest);
     last.current = Math.max(last.current ?? 0, newest?.id ?? 0);
-  }, [latest.data, newest, open, toast]);
+  }, [latest.data, newest, open, toast, enabled]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(undefined), 8000);
@@ -80,7 +81,7 @@ export function useNotifications() {
       void latest.reload();
     }}>
     <Icon name="bell" size={21} />
-    {count > 0 && <span>{count > 99 ? "99+" : count}</span>}
+    {enabled && count > 0 && <span>{count > 99 ? "99+" : count}</span>}
   </button>;
   const center = <>
     <dialog ref={dialog} className="notice-panel" aria-label="Notifications"
@@ -116,7 +117,7 @@ export function useNotifications() {
       </div>
     </dialog>
     <div role="status" aria-live="polite">
-      {toast && !open && <div className="notice-toast">
+      {enabled && toast && !open && <div className="notice-toast">
         <Notice item={toast} visit={() => visit(toast)} />
         <button className="icon-btn" aria-label="Masquer la notification" onClick={() => setToast(undefined)}><Icon name="close" size={17} /></button>
       </div>}

@@ -55,7 +55,7 @@ class FakeGateway:
             raise DockerUnavailableError("stats indisponibles")
         return self.usage[docker_id]
 
-    def container_logs(self, docker_id, since):
+    def container_logs(self, docker_id, since, *, until=None):
         self._check()
         self.log_calls.append((docker_id, since))
         return self.logs.get(docker_id, "")
@@ -200,6 +200,72 @@ def test_logs_read_since_previous_collection(db_session, lab, gateway):
     api_calls = [since for docker_id, since in gateway.log_calls if docker_id == "api"]
     assert api_calls[0] == NOW - timedelta(seconds=15)
     assert api_calls[1] == NOW
+
+
+def test_log_retry_uses_recent_entries_and_does_not_double_count(db_session, lab, gateway, monkeypatch):
+    sdk = SdkDockerGateway()
+    api, db = Mock(), Mock()
+    monkeypatch.setattr(sdk, "_get", {"api": api, "db": db}.__getitem__)
+    monkeypatch.setattr(gateway, "container_logs", sdk.container_logs)
+    db.logs.return_value = b""
+    lines = (
+        b"2026-12-02T11:59:45.100000000Z ERROR before window\n"
+        b"2026-12-02T11:59:45.500000000Z ERROR connection refused\n"
+        b"2026-12-02T12:00:00.499999999Z ERROR timeout\n"
+        b"2026-12-02T12:00:00.500000000Z ERROR next window\n"
+    )
+    api.logs.side_effect = [
+        b"2026-12-02T11:59:46Z ERROR partial\nError grabbing logs: invalid character '\\x00'\n",
+        lines, lines,
+    ]
+    now = NOW + timedelta(milliseconds=500)
+    collect_once(db_session, gateway, http_client(), now=now)
+    collect_once(db_session, gateway, http_client(), now=now + timedelta(seconds=15))
+    first, second = samples(db_session, lab["api"])
+    assert first.status == second.status == "ok"
+    assert (first.log_error_count, second.log_error_count) == (2, 1)
+    assert first.log_connection_refused_count == first.log_timeout_count == 1
+    assert api.logs.call_args_list[1].kwargs["tail"] > 0
+    assert api.logs.call_args_list[1].kwargs["since"] == now - timedelta(seconds=15)
+    assert samples(db_session, lab["db"])[0].log_error_count == 0
+
+
+@pytest.mark.parametrize("failure", ["daemon", "transport", "truncated", "malformed"])
+def test_unreadable_logs_never_become_zero(db_session, lab, gateway, monkeypatch, failure):
+    from requests.exceptions import ReadTimeout
+
+    sdk = SdkDockerGateway()
+    api, db = Mock(), Mock()
+    monkeypatch.setattr(sdk, "_get", {"api": api, "db": db}.__getitem__)
+    monkeypatch.setattr(gateway, "container_logs", sdk.container_logs)
+    monkeypatch.setattr("app.integrations.docker.client.LOG_RETRY_LIMIT", 2)
+    db.logs.return_value = b""
+    error = b"Error grabbing logs: private text"
+    if failure == "daemon":
+        api.logs.return_value = error
+    elif failure == "transport":
+        api.logs.side_effect = ReadTimeout("private text")
+    elif failure == "truncated":
+        api.logs.side_effect = [error, b"2026-12-02T11:59:55Z INFO ok\n" * 2]
+    else:
+        api.logs.return_value = b"invalid private text"
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert (summary.partial, summary.ok, summary.health_checks) == (1, 1, 1)
+    sample = samples(db_session, lab["api"])[0]
+    assert sample.status == "partial" and "logs" in sample.error and "private" not in sample.error
+    assert sample.log_error_count is sample.log_exception_count is None
+    assert sample.log_connection_refused_count is sample.log_timeout_count is None
+
+
+def test_docker_error_is_not_a_live_log_or_an_application_message(monkeypatch):
+    sdk = SdkDockerGateway()
+    container = Mock()
+    monkeypatch.setattr(sdk, "_get", lambda _: container)
+    container.logs.return_value = b"Error grabbing logs: private text"
+    with pytest.raises(DockerUnavailableError, match="illisible"):
+        sdk.tail_logs("api", 10)
+    container.logs.return_value = b"2026-12-02T12:00:00Z Error grabbing logs: application\n"
+    assert sdk.container_logs("api", NOW) == "Error grabbing logs: application"
 
 
 def test_count_log_patterns():

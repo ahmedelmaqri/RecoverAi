@@ -13,6 +13,7 @@ import { Faults } from "./pages/Faults";
 import { IncidentPage } from "./pages/IncidentPage";
 import { Incidents } from "./pages/Incidents";
 import { Login } from "./pages/Login";
+import { Logs } from "./pages/Logs";
 import { Overview } from "./pages/Overview";
 import { ResultsPage } from "./pages/ResultsPage";
 
@@ -66,6 +67,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       {item("/infrastructure", "map", "Infrastructure")}
       {item("/applications", "layers", "Applications")}
       {item("/incidents", "incident", "Incidents")}
+      {admin && item("/logs", "terminal", "Logs en direct")}
       {admin && item("/approbations", "approval", "Approbations", waiting)}
       <h2>Analyse</h2>
       {item("/pannes", "lab", "Pannes de test")}
@@ -107,6 +109,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/incidents/:id" element={<IncidentPage />} />
           <Route path="/approbations" element={admin ? <Approvals /> : <Navigate to="/" replace />} />
           <Route path="/infrastructure" element={<Infrastructure />} />
+          <Route path="/logs" element={admin ? <Logs /> : <Navigate to="/" replace />} />
           <Route path="/applications" element={<Applications />} />
           <Route path="/pannes" element={<Faults />} />
           <Route path="/resultats" element={<ResultsPage />} />

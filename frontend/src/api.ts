@@ -172,3 +172,10 @@ export interface IncidentNotice {
   to_status: string; read: boolean;
 }
 export interface NoticePage extends Page<IncidentNotice> { unread: number }
+
+export interface LogLine {
+  at: string | null;
+  level: "info" | "warn" | "error" | "debug" | "other";
+  message: string;
+}
+export interface ContainerLogs { container_id: number; fetched_at: string; lines: LogLine[] }

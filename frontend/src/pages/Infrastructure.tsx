@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Application, ApplicationDetail, Overview, Page } from "../api";
 import { Icon } from "../components/Brand";
 import { EmptyPanel, Loading, PageHead, Pager, Problem, Status } from "../components/ui";
-import { useAction, useApi, useNow } from "../hooks";
+import { useAction, useApi, useNow, useUser } from "../hooks";
 import { CONTAINER_STATE, ENVIRONMENT, date, number, time } from "../labels";
 import { HEIGHT, WIDTH, fresh, layout, topology, type Edge, type Node, type Point } from "../topology";
 import "./infrastructure.css";
@@ -182,6 +182,7 @@ const percent = (value: number | null | undefined) => value == null ? "—" : nu
 
 function Details({ focus, nodes, edges, select, now }: GraphProps) {
   const c = focus.container;
+  const admin = useUser().role === "admin";
   const sample = focus.row?.latest_sample;
   const s = sample && fresh(sample.collected_at, now) ? sample : null;
   const check = focus.row?.latest_health_check;
@@ -195,6 +196,9 @@ function Details({ focus, nodes, edges, select, now }: GraphProps) {
         {focus.row?.open_incident_ids?.map(id => <Link className="map-shortcut" key={id} to={`/incidents/${id}`}>
           <Icon name="incident" size={16} />Incident ouvert n° {id}
         </Link>)}
+        {admin && c?.is_monitored && <Link className="map-shortcut" to={`/logs?container=${c.id}`}>
+          <Icon name="terminal" size={16} />Voir les logs
+        </Link>}
       </div>
       <div className="detail-grid">
         <div>

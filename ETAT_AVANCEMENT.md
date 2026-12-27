@@ -71,7 +71,18 @@ Le journal d'audit (`GET /audit-logs`, Admin seulement) est en ajout seul : Post
 
 Le scénario en production a aussi été vérifié : base arrêtée, approbation refusée à l'Operator (403), accordée par l'Admin, service rétabli 68 s après la panne.
 
-**Reste à faire pour H3** : la comparaison avec B0 (`restart: always`) n'est pas mesurée. À prévoir : Docker ne relance pas un conteneur arrêté par `docker stop` ou `docker kill`, même avec `restart: always`. Pour une comparaison équitable, le crash devra être provoqué depuis l'intérieur du conteneur.
+**H3, mesurée le 26 décembre 2026** : les 10 mêmes pannes (graine 67) ont été rejouées sur un lab séparé, avec `restart: always` seul (B0), 5 minutes d'observation au plus.
+
+| Panne | RecoverAI | MTTR (s) | Docker seul | MTTR (s) |
+|---|---|---|---|---|
+| CONTAINER_CRASH | 2 sur 2 | 60,6 | 2 sur 2 | 12,9 |
+| MEMORY_EXHAUSTION | 2 sur 2 | 94,2 | 2 sur 2 | 104,2 |
+| CPU_SATURATION | 2 sur 2 | 99,8 | 0 sur 2 | — |
+| DEPENDENCY_DB_DOWN | 2 sur 2 | 68,2 | **0 sur 2** | — |
+| APP_ERROR_5XX | 2 sur 2 | 107,5 | 0 sur 2 | — |
+| **Total** | **10 sur 10** | 86,1 | **4 sur 10** | 58,5 |
+
+**H3 est atteinte** selon le critère du cahier (base arrêtée). À dire aussi : Docker est plus rapide sur un simple plantage, et il relance une base qui plante d'elle-même (2 sur 2, 15,2 s, hors total). Les deux MTTR totaux ne portent pas sur les mêmes pannes. Deux pannes par classe seulement. Commandes : en tête de `backend/app/modules/chaos/baseline_b0.py`.
 
 **Mise en route** : reconstruire les images (`docker compose up -d --build`, scikit-learn est requis) et placer le modèle dans `backend/data/models/random_forest.joblib`. Sans modèle, aucune action n'est proposée automatiquement. L'environnement d'une application ne peut pas encore être changé après sa validation.
 
@@ -89,13 +100,13 @@ L'interface React est en place, en thème clair, sur `http://localhost:5173`. El
 | Résultats | Détection, matrice de confusion, MTTD, MTTR, comparaison avec B1 | Tous |
 | Audit | Journal complet, filtrable | Admin |
 
-La page Résultats lit les fichiers produits par les scripts d'évaluation (`GET /api/v1/ml/results`). Elle affiche aussi que H1 n'est pas atteinte et que H3 n'est pas mesurée.
+La page Résultats lit les fichiers produits par les scripts d'évaluation (`GET /api/v1/ml/results`). Elle affiche aussi que H1 n'est pas atteinte, et la comparaison avec Docker seul (H3).
 
 Vérifié dans le navigateur le 23 décembre 2026, sur le lab réel :
 - scénario de soutenance complet : base arrêtée, cause trouvée, approbation, service rétabli (116 s, dont 46 s d'attente de l'approbation) ;
 - saturation du processeur : cause trouvée, réparation refusée avec un motif, puis redemandée par l'Operator ;
 - affichage sur ordinateur et sur téléphone.
 
-L'interface n'a pas encore de tests automatiques. Les 261 tests backend passent.
+L'interface n'a pas encore de tests automatiques. Les 272 tests backend passent.
 
-Prochaine étape : **S8** (campagne B0 pour H3, rapport, slides, vidéo de secours).
+Prochaine étape : **S8** (rapport, slides, vidéo de secours).

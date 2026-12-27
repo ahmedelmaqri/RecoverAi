@@ -87,7 +87,15 @@ export interface Application {
   environment: { id: number; name: string }; container_count: number;
 }
 export interface ApplicationDetail extends Application { containers: Container[] }
-export interface Environment { id: number; name: string; is_production: boolean; auto_remediate_low_risk: boolean }
+export interface Environment {
+  id: number; name: string; description: string | null; is_production: boolean; auto_remediate_low_risk: boolean;
+  policy: { low_risk: "automatic" | "approval"; high_risk: "approval" | "admin_approval" };
+  applications: Pick<Application, "id" | "name" | "status">[];
+}
+export interface Preferences {
+  collection_interval_seconds: number; cpu_threshold: number; memory_threshold: number;
+  remediation_verify_seconds: number; notifications_enabled: boolean;
+}
 
 export interface Alert {
   id: number; container_id: number; detected_at: string; detector: "rule" | "zscore"; code: string;

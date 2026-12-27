@@ -26,6 +26,7 @@ from app.modules.ml.features import BASELINE, MAD_FLOOR, robust_z
 from app.modules.monitoring.collector import HEALTHCHECK_URL_LABEL, count_log_patterns, run_health_check
 from app.modules.remediation import catalog, service
 from app.modules.remediation import statuses as S
+from app.modules.settings.service import read_preferences
 
 logger = logging.getLogger("recoverai.remediation")
 
@@ -138,10 +139,10 @@ class RecoveryCheck:
         }
 
 
-def verify_recovery(checker: RecoveryCheck, clock: Clock) -> tuple[bool, list[dict[str, Any]]]:
+def verify_recovery(checker: RecoveryCheck, clock: Clock, timeout: int) -> tuple[bool, list[dict[str, Any]]]:
     """Rétabli si N relevés d'affilée sont bons avant la fin du délai (60 s par défaut)."""
     settings = get_settings()
-    deadline = clock.now() + timedelta(seconds=settings.remediation_verify_seconds)
+    deadline = clock.now() + timedelta(seconds=timeout)
     checks: list[dict[str, Any]] = []
     streak = 0
     while True:
@@ -150,9 +151,10 @@ def verify_recovery(checker: RecoveryCheck, clock: Clock) -> tuple[bool, list[di
         streak = streak + 1 if result["ok"] else 0
         if streak >= settings.remediation_verify_successes:
             return True, checks
-        if clock.now() >= deadline:
+        remaining = (deadline - clock.now()).total_seconds()
+        if remaining <= 0:
             return False, checks
-        clock.sleep(settings.remediation_verify_poll_seconds)
+        clock.sleep(min(settings.remediation_verify_poll_seconds, remaining))
 
 
 # --- exécution ------------------------------------------------------------------------
@@ -292,7 +294,9 @@ def execute(
 
     change_status(db, incident, lifecycle.VERIFYING_RECOVERY, None, "Vérification du rétablissement", manual=False)
     started = clock.now()
-    recovered, checks = verify_recovery(RecoveryCheck(db, execution, gateway, http, clock), clock)
+    timeout = read_preferences(db).remediation_verify_seconds
+    _log(execution, clock, f"Délai de vérification : {timeout} s")
+    recovered, checks = verify_recovery(RecoveryCheck(db, execution, gateway, http, clock), clock, timeout)
     now = clock.now()
     db.add(
         RecoveryVerification(

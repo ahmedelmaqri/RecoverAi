@@ -20,6 +20,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.modules.settings.service import read_preferences
 from app.database.models import (
     Application,
     ApplicationStatus,
@@ -121,7 +122,6 @@ def _as_utc(value: datetime) -> datetime:
 def collect_container(
     db: Session, container: Container, gateway: DockerGateway, http: httpx.Client, now: datetime
 ) -> tuple[MetricSample, Optional[HealthCheckResult]]:
-    settings = get_settings()
     sample = MetricSample(container_id=container.id, collected_at=now)
     errors: list[str] = []
 
@@ -155,7 +155,7 @@ def collect_container(
 
         # 3. Logs depuis la collecte précédente.
         last = _last_collection(db, container.id)
-        since = _as_utc(last) if last else now - timedelta(seconds=settings.collection_interval_seconds)
+        since = _as_utc(last) if last else now - timedelta(seconds=read_preferences(db).collection_interval_seconds)
         try:
             counts = count_log_patterns(gateway.container_logs(container.docker_id, since, until=now))
             for key, value in counts.items():

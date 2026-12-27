@@ -3,6 +3,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.database.models import ApplicationStatus
+
 PolicyDecision = Literal["automatic", "approval", "admin_approval"]
 
 
@@ -12,6 +14,12 @@ class RemediationPolicy(BaseModel):
     high_risk: PolicyDecision
 
 
+class LinkedApplication(BaseModel):
+    id: int
+    name: str
+    status: ApplicationStatus
+
+
 class EnvironmentResponse(BaseModel):
     id: int
     name: str
@@ -19,6 +27,7 @@ class EnvironmentResponse(BaseModel):
     is_production: bool
     auto_remediate_low_risk: bool
     policy: RemediationPolicy
+    applications: list[LinkedApplication]
     created_at: datetime
     updated_at: datetime
 

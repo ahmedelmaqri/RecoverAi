@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.database import SessionLocal
-from app.database.models import ChaosRun, Container, HealthCheckResult, MetricSample
+from app.database.models import AuditLog, ChaosRun, Container, HealthCheckResult, MetricSample
 from app.modules.chaos import catalog
 from app.modules.ml import features as F
 
@@ -192,13 +192,28 @@ def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
     )
 
 
-def summarize(rows: list[dict], runs: list[ChaosRun]) -> dict:
+def collection_history(db: Session) -> list[dict]:
+    """Conserver la cadence de chaque période pour ne pas réévaluer le passé au nouveau rythme."""
+    entries = db.scalars(select(AuditLog).where(AuditLog.action == "settings.updated").order_by(AuditLog.id))
+    return [
+        {"at": _iso(e.created_at), "before": e.details["previous_interval_seconds"],
+         "after": e.details["collection_interval_seconds"]}
+        for e in entries if "previous_interval_seconds" in e.details
+    ]
+
+
+def summarize(rows: list[dict], runs: list[ChaosRun], history: Optional[list[dict]] = None) -> dict:
+    from app.modules.ml.detection_eval import interval_at
+
     interval = get_settings().collection_interval_seconds
     # Plusieurs fenêtres d'une panne comptent une fois, une panne sans fenêtre ne compte pas.
     eligible = {(r.id, r.label) for r in runs if _usable(r)}
     exported = {(row["run_id"], row["label"]) for row in rows if row["label"] != F_NORMAL}
     faults_per_class = Counter(label for _, label in eligible & exported)
-    normal_hours = sum(1 for r in rows if r["label"] == F_NORMAL) * interval / 3600
+    normal_hours = sum(
+        interval_at(datetime.fromisoformat(r["window_end"]), history, interval) if history else interval
+        for r in rows if r["label"] == F_NORMAL
+    ) / 3600
     return {
         "rows": len(rows),
         "rows_per_label": dict(sorted(Counter(r["label"] for r in rows).items())),
@@ -227,17 +242,19 @@ def export(db: Session, out: Path) -> dict:
         writer.writerows(rows)
     export_raw(db, out, runs)
     settings = get_settings()
+    history = collection_history(db)
     meta = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "code_version": settings.app_version,
         "git_commit": _git_commit(),
-        "collection_interval_seconds": settings.collection_interval_seconds,
+        "collection_interval_seconds": history[-1]["after"] if history else settings.collection_interval_seconds,
+        "collection_history": history,
         "window_seconds": F.WINDOW.total_seconds(),
         "baseline_minutes": F.BASELINE.total_seconds() / 60,
         "onset_seconds": F.ONSET.total_seconds(),
         "settle_seconds": F.SETTLE.total_seconds(),
         "features": F.FEATURES,
-        **summarize(rows, runs),
+        **summarize(rows, runs, history),
     }
     sibling(out, ".meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     return meta

@@ -14,7 +14,7 @@ const evidence = {
 };
 const kinds = { pulse: "Source de trafic", database: "Base de données", server: "Service HTTP", box: "Conteneur" };
 
-export function Infrastructure() {
+export function Infrastructure({ interval = 15 }: { interval?: number }) {
   const [offset, setOffset] = useState(0);
   const [selection, select] = useState<number>();
   const apps = useApi<Page<Application>>(`/infrastructure/applications?status=VALIDATED&limit=100&offset=${offset}`, 15000);
@@ -27,7 +27,7 @@ export function Infrastructure() {
         </select>}
       </PageHead>
       <Problem error={apps.error} />
-      {app ? <ApplicationMap key={app.id} id={app.id} /> : apps.data ?
+      {app ? <ApplicationMap key={app.id} id={app.id} interval={interval} /> : apps.data ?
         <EmptyPanel icon="map" title="Aucune application validée">
           Consultez les <Link to="/applications">applications Docker</Link> pour voir leur état de validation.
         </EmptyPanel> : !apps.error && <Loading />}
@@ -36,7 +36,7 @@ export function Infrastructure() {
   );
 }
 
-function ApplicationMap({ id }: { id: number }) {
+function ApplicationMap({ id, interval }: { id: number; interval: number }) {
   const app = useApi<ApplicationDetail>(`/infrastructure/applications/${id}`, 15000);
   const metrics = useApi<Overview[]>("/monitoring/overview", 5000);
   const now = useNow(5000);
@@ -44,7 +44,7 @@ function ApplicationMap({ id }: { id: number }) {
   const [selected, select] = useState<string>();
   const error = app.error ?? metrics.error;
   if (!app.data || !metrics.data) return error ? <Problem error={error} /> : <Loading />;
-  const { nodes, edges } = topology(app.data, metrics.data, now);
+  const { nodes, edges } = topology(app.data, metrics.data, now, interval);
   const focus = nodes.find(n => n.id === selected) ?? nodes[0];
   if (!focus) return <EmptyPanel icon="box" title="Aucun conteneur disponible">
     Vérifiez la <Link to="/applications">découverte Docker</Link> pour cette application.
@@ -61,25 +61,25 @@ function ApplicationMap({ id }: { id: number }) {
           <button className="icon-btn refresh" aria-label="Actualiser la carte" title="Actualiser la carte" disabled={refresh.busy}
             onClick={() => void refresh.run(() => Promise.all([metrics.reload(), app.reload()]))}><Icon name="refresh" size={16} /></button>
         </header>
-        <Canvas nodes={nodes} edges={edges} focus={focus} select={select} now={now} />
+        <Canvas nodes={nodes} edges={edges} focus={focus} select={select} now={now} interval={interval} />
         <footer className="map-key">
           <Status value={["Opérationnel", "ok"]} /><Status value={["Impacté", "warn"]} />
           <Status value={["Indisponible", "bad"]} /><Status value={["Sans mesure", "idle"]} />
           <span>Les flèches vont du client vers le service.</span>
         </footer>
       </section>
-      <Details focus={focus} nodes={nodes} edges={edges} select={select} now={now} />
+      <Details focus={focus} nodes={nodes} edges={edges} select={select} now={now} interval={interval} />
     </>
   );
 }
 
 type GraphProps = {
-  nodes: Node[]; edges: Edge[]; focus: Node; select: (id: string) => void; now: number;
+  nodes: Node[]; edges: Edge[]; focus: Node; select: (id: string) => void; now: number; interval: number;
 };
 const origin = { x: 0, y: 0 };
 const clamp = (v: number) => Math.max(.25, Math.min(v, 2));
 
-function Canvas({ nodes, edges, focus, select, now }: GraphProps) {
+function Canvas({ nodes, edges, focus, select, now, interval }: GraphProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [pan, setPan] = useState(origin);
@@ -140,7 +140,7 @@ function Canvas({ nodes, edges, focus, select, now }: GraphProps) {
                 <span><small>{kinds[n.kind]}</small><strong>{n.name}</strong></span></span>
               <Status value={n.status} />
               <span className="node-summary">
-                {!n.container ? "Trafic déclaré" : s && fresh(s.collected_at, now) ?
+                {!n.container ? "Trafic déclaré" : s && fresh(s.collected_at, now, interval) ?
                   <><span>CPU <b>{percent(s.cpu_percent)}</b></span><span>RAM <b>{percent(s.memory_percent)}</b></span></>
                   : "Pas de mesure récente"}
               </span>
@@ -180,11 +180,11 @@ function Connection({ a, b, edge }: { a: Point; b: Point; edge: Edge }) {
 
 const percent = (value: number | null | undefined) => value == null ? "—" : number(value) + " %";
 
-function Details({ focus, nodes, edges, select, now }: GraphProps) {
+function Details({ focus, nodes, edges, select, now, interval }: GraphProps) {
   const c = focus.container;
   const admin = useUser().role === "admin";
   const sample = focus.row?.latest_sample;
-  const s = sample && fresh(sample.collected_at, now) ? sample : null;
+  const s = sample && fresh(sample.collected_at, now, interval) ? sample : null;
   const check = focus.row?.latest_health_check;
   const links = edges.filter(e => e.from === focus.id || e.to === focus.id);
   return (
@@ -216,7 +216,7 @@ function Details({ focus, nodes, edges, select, now }: GraphProps) {
           {sample ? <p>{date(sample.collected_at)}</p> : <p className="muted">Aucune mesure</p>}
           <p>Processeur · <b>{percent(s?.cpu_percent)}</b></p>
           <p>Mémoire · <b>{percent(s?.memory_percent)}</b></p>
-          {check && <p>HTTP · {fresh(check.checked_at, now)
+          {check && <p>HTTP · {fresh(check.checked_at, now, interval)
             ? <b>{check.status_code ?? "Injoignable"}{check.latency_ms != null && " · " + number(check.latency_ms, 0) + " ms"}</b>
             : "Contrôle ancien"}</p>}
         </div>}

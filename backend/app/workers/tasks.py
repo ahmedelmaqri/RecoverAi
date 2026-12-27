@@ -81,7 +81,8 @@ def chaos_run(run_id: int) -> str:
 # --- Remédiation (file « remediation », worker dédié) ------------------------------
 
 
-@celery_app.task(name="recoverai.remediation_execute", ignore_result=True, soft_time_limit=420, time_limit=450)
+# Jusqu'à 600 s de vérification, en plus des tentatives Docker et contrôles HTTP.
+@celery_app.task(name="recoverai.remediation_execute", ignore_result=True, soft_time_limit=720, time_limit=750)
 def remediation_execute(execution_id: int) -> str:
     import httpx
 

@@ -425,7 +425,9 @@ def expire_stale(db: Session, now: Optional[datetime] = None) -> int:
     count = 0
     for execution_id in _active_ids(db, RemediationExecution.status != S.ACTION_REQUESTED):
         execution = _lock(db, execution_id)
-        if execution.finished_at is not None or now - _utc(execution.started_at or execution.approved_at) <= limit:
+        # Une vérification configurée à 600 s peut encore être en cours après 10 min.
+        timeout = max(limit, timedelta(seconds=750)) if execution.executed_at else limit
+        if execution.finished_at is not None or now - _utc(execution.started_at or execution.approved_at) <= timeout:
             db.rollback()
             continue
         count += 1

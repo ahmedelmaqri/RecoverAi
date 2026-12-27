@@ -8,7 +8,7 @@ from app.database import get_db
 from app.database.models import Environment, User
 from app.modules.audit import service as audit
 from app.modules.environments import service
-from app.modules.environments.schemas import EnvironmentResponse, EnvironmentUpdate
+from app.modules.environments.schemas import EnvironmentResponse, EnvironmentUpdate, LinkedApplication
 
 router = APIRouter(prefix="/environments", tags=["Environments"])
 
@@ -23,6 +23,10 @@ def _to_response(environment: Environment) -> EnvironmentResponse:
         is_production=environment.is_production,
         auto_remediate_low_risk=environment.auto_remediate_low_risk,
         policy=service.policy_for(environment),
+        applications=[
+            LinkedApplication(id=app.id, name=app.name, status=app.status)
+            for app in sorted(environment.applications, key=lambda a: a.name)
+        ],
         created_at=environment.created_at,
         updated_at=environment.updated_at,
     )
@@ -56,7 +60,8 @@ def update_environment(
     environment = service.get_environment(db, environment_id)
     environment = service.update_environment(db, environment, payload)
     audit.record(
-        db, "environment.updated", admin, "environment", environment.id, **payload.model_dump(exclude_unset=True)
+        db, "environment.updated", admin, "environment", environment.id,
+        environment=environment.name, **payload.model_dump(exclude_unset=True)
     )
     db.commit()
     return _to_response(environment)

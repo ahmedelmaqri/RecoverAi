@@ -87,6 +87,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   "application.decided": "Décision sur une application",
   "container.permissions_changed": "Autorisations d'un conteneur modifiées",
   "environment.updated": "Environnement modifié",
+  "settings.updated": "Paramètres modifiés",
   "user.created": "Compte créé",
   "user.updated": "Compte modifié",
   "user.deleted": "Compte supprimé",

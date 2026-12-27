@@ -1,9 +1,11 @@
+import { Brand, Icon, ThemeButton } from "../components/Brand";
 import { useState, type FormEvent } from "react";
 import { get, post, session, type User } from "../api";
 import { useAction } from "../hooks";
 import { Problem } from "../components/ui";
 
 export function Login({ onLogin, expired }: { onLogin: (user: User) => void; expired: boolean }) {
+  const [visible, setVisible] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { busy, error, run } = useAction();
@@ -19,20 +21,35 @@ export function Login({ onLogin, expired }: { onLogin: (user: User) => void; exp
 
   return (
     <main className="login">
-      <svg viewBox="0 0 640 120" className="login-trace" aria-hidden="true">
-        <path className="up" d="M0 30H210" /><path className="down" d="M210 30V96H380" /><path className="up" d="M380 96V30H640" />
-      </svg>
-      <form onSubmit={submit}>
-        <h1>RecoverAI</h1>
-        <p className="muted">Surveillance et rétablissement des applications Docker</p>
-        {expired && !error && <p className="problem" role="status">Session expirée. Reconnectez-vous.</p>}
-        <label htmlFor="email">Adresse e-mail</label>
-        <input id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        <label htmlFor="password">Mot de passe</label>
-        <input id="password" type="password" autoComplete="current-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
-        <Problem error={error} />
-        <button className="btn primary" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
-      </form>
+      <div className="login-panel">
+        <header><Brand /><ThemeButton /></header>
+        <form onSubmit={submit}>
+          <h1>Connexion</h1>
+          <p className="muted">Accédez à votre espace de supervision.</p>
+          {expired && !error && <p className="problem" role="status">Session expirée. Reconnectez-vous.</p>}
+          <label htmlFor="email">Adresse e-mail</label>
+          <div className="field">
+            <Icon name="mail" />
+            <input id="email" type="email" placeholder="vous@entreprise.fr" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
+          </div>
+          <label htmlFor="password">Mot de passe</label>
+          <div className="field">
+            <Icon name="lock" />
+            <input id="password" type={visible ? "text" : "password"} placeholder="••••••••" autoComplete="current-password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} />
+            <button type="button" className="icon-btn" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)}>
+              <Icon name={visible ? "hidden" : "eye"} />
+            </button>
+          </div>
+          <Problem error={error} />
+          <button className="btn primary" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}<Icon name="arrow" /></button>
+        </form>
+      </div>
+      <aside className="login-art">
+        <img src="/infrastructure.svg" alt="" />
+        <div><h2>Supervision et rétablissement</h2>
+          <p>Surveillez vos conteneurs Docker, identifiez les incidents et suivez les réparations.</p>
+        </div>
+      </aside>
     </main>
   );
 }

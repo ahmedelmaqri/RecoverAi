@@ -1,5 +1,6 @@
 """Lot 3.2 — collecte des métriques (cahier §5.4, §6.2, §9)."""
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -21,7 +22,7 @@ from app.integrations.docker import (
     DockerUnavailableError,
     ResourceUsage,
 )
-from app.integrations.docker.client import usage_from_stats
+from app.integrations.docker.client import SdkDockerGateway, usage_from_stats
 from app.modules.monitoring.collector import collect_once, count_log_patterns, purge_old_metrics
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=timezone.utc)
@@ -164,6 +165,25 @@ def test_stats_failure_is_partial_and_explicit(db_session, lab, gateway):
     assert sample.state == "running"
 
 
+def test_empty_docker_stats_does_not_interrupt_collection(db_session, lab, gateway, monkeypatch):
+    from requests.exceptions import JSONDecodeError
+
+    # Une recréation entre inspect et stats peut laisser une réponse vide.
+    sdk = SdkDockerGateway()
+    api, db = Mock(), Mock()
+    api.stats.side_effect = JSONDecodeError("Expecting value", "", 0)
+    db.stats.return_value = {"memory_stats": {"usage": 32 * MB, "limit": 256 * MB}}
+    monkeypatch.setattr(sdk, "_get", {"api": api, "db": db}.__getitem__)
+    monkeypatch.setattr(gateway, "container_stats", sdk.container_stats)
+
+    summary = collect_once(db_session, gateway, http_client(), now=NOW)
+    assert (summary.partial, summary.ok, summary.health_checks) == (1, 1, 1)
+    sample = samples(db_session, lab["api"])[0]
+    assert sample.status == "partial" and "stats" in sample.error
+    assert sample.cpu_percent is None and sample.memory_usage_bytes is None
+    assert samples(db_session, lab["db"])[0].memory_usage_bytes == 32 * MB
+
+
 def test_docker_unavailable_is_recorded_as_error(db_session, lab, gateway):
     gateway.unavailable = True
     summary = collect_once(db_session, gateway, http_client(), now=NOW)
@@ -298,3 +318,65 @@ def test_celery_schedule_and_tasks():
     assert schedule["purge-old-metrics"]["schedule"] == 86400.0
     for name in ("recoverai.collect_metrics", "recoverai.discover_containers", "recoverai.purge_old_metrics"):
         assert name in celery_app.tasks
+
+
+@pytest.fixture
+def log_gateway():
+    from app.integrations.docker import get_docker_gateway
+    from app.main import app
+
+    gateway = Mock()
+    app.dependency_overrides[get_docker_gateway] = lambda: gateway
+    try:
+        yield gateway
+    finally:
+        app.dependency_overrides.pop(get_docker_gateway)
+
+
+async def test_logs_require_admin_and_monitored_target(client, admin_headers, operator_headers, lab, log_gateway, db_session):
+    def url(key):
+        return f"/api/v1/monitoring/containers/{lab[key].id}/logs"
+
+    assert (await client.get(url("api"))).status_code == 401
+    assert (await client.get(url("api"), headers=operator_headers)).status_code == 403
+    for key in ("load", "pending", "gone"):
+        assert (await client.get(url(key), headers=admin_headers)).status_code == 404
+    for limit in (0, 201):
+        assert (await client.get(url("api") + f"?limit={limit}", headers=admin_headers)).status_code == 422
+    lab["api"].labels = {"recoverai.ignore": "true"}
+    db_session.commit()
+    assert (await client.get(url("api"), headers=admin_headers)).status_code == 404
+    log_gateway.tail_logs.assert_not_called()
+
+
+async def test_logs_tail_levels_and_masking(client, admin_headers, lab, log_gateway):
+    log_gateway.tail_logs.return_value = (
+        "oldest\n2026-01-02T05:03:04.123456789Z INFO: GET /health HTTP/1.1\" 503 Unavailable\n"
+        "2026-01-02T05:03:05Z \x1b[31mWARNING\x1b[0m timeout\n"
+        "2026-01-02T05:03:06Z Authorization: Bearer privatevalue\n"
+        "2026-01-02T05:03:07Z INFO worker ready\n"
+    )
+    response = await client.get(f"/api/v1/monitoring/containers/{lab['api'].id}/logs?limit=4", headers=admin_headers)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    log_gateway.tail_logs.assert_called_once_with("api", 4)
+    lines = response.json()["lines"]
+    assert [line["level"] for line in lines] == ["error", "warn", "other", "info"]
+    assert lines[0]["at"].startswith("2026-01-02T05:03:04")
+    assert lines[1]["message"] == "WARNING timeout"
+    assert "privatevalue" not in response.text and "oldest" not in response.text
+
+
+def test_sensitive_log_lines_are_withheld():
+    from app.modules.monitoring.logs import safe_message
+
+    for text in ('{"password": "do not show"}', "postgres://user:pass@db", "GET /?x=abc", "X-Api-Key: foo",
+                 "cookie: session=foo", "token=foo", "-----BEGIN PRIVATE KEY-----", "x" * 5000):
+        assert "masqu" in safe_message(text)
+    assert safe_message('INFO "GET /items?limit=20&token=foo HTTP/1.1" 200') == 'INFO "GET /items?[masqué] HTTP/1.1" 200'
+
+
+async def test_logs_do_not_leak_docker_errors(client, admin_headers, lab, log_gateway):
+    for exc, code in [(ContainerNotFoundError, 404), (DockerUnavailableError, 503)]:
+        log_gateway.tail_logs.side_effect = exc("private daemon address")
+        response = await client.get(f"/api/v1/monitoring/containers/{lab['db'].id}/logs", headers=admin_headers)
+        assert response.status_code == code and "private daemon" not in response.text

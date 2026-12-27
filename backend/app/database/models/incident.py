@@ -98,3 +98,12 @@ class IncidentEvent(Base):
     @property
     def user_name(self) -> Optional[str]:
         return (self.user.full_name or self.user.email) if self.user else None
+
+
+class NotificationRead(Base):
+    """Une lecture par compte et par événement, partagée entre les sessions."""
+
+    __tablename__ = "notification_reads"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("incident_events.id", ondelete="CASCADE"), primary_key=True)

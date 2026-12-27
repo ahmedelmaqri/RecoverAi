@@ -1,15 +1,18 @@
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.core.exceptions import ResourceNotFoundException
-from app.core.permissions import require_operator_or_admin
+from app.core.permissions import require_admin, require_operator_or_admin
 from app.database import get_db
-from app.database.models import Container, HealthCheckResult, MetricSample, User
+from app.database.models import Alert, Container, HealthCheckResult, Incident, MetricSample, User
+from app.integrations.docker import ContainerNotFoundError, DockerGateway, DockerUnavailableError, get_docker_gateway
+from app.modules.incidents.lifecycle import OPEN_STATUSES
+from app.modules.monitoring.logs import ContainerLogs, parse_tail
 from app.modules.detection import zscore
 from app.modules.monitoring.collector import monitored_containers
 from app.modules.monitoring.schemas import (
@@ -43,6 +46,17 @@ def _baseline_state(db: Session, container_id: int) -> str:
 
 @router.get("/overview", response_model=list[ContainerOverview], summary="Dernière mesure de chaque conteneur surveillé")
 def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
+    # Une alerte rattachée établit le lien. Un incident voisin ne suffit pas.
+    links = (
+        select(Alert.container_id, Incident.id)
+        .join(Incident, Incident.id == Alert.incident_id)
+        .join(Container, Container.id == Alert.container_id)
+        .where(Incident.status.in_(OPEN_STATUSES), Container.application_id == Incident.application_id)
+        .distinct().order_by(Incident.id.desc())
+    )
+    open_ids: dict[int, list[int]] = {}
+    for container_id, incident_id in db.execute(links):
+        open_ids.setdefault(container_id, []).append(incident_id)
     result = []
     for container in monitored_containers(db):
         sample = _latest(db, MetricSample, container.id, MetricSample.collected_at)
@@ -53,6 +67,7 @@ def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
                 name=container.name,
                 application=container.application.name,
                 application_id=container.application_id,
+                open_incident_ids=open_ids.get(container.id, []),
                 baseline_state=_baseline_state(db, container.id),
                 latest_sample=MetricSampleResponse.model_validate(sample) if sample else None,
                 latest_health_check=HealthCheckResponse.model_validate(check) if check else None,
@@ -99,3 +114,29 @@ def container_metrics(
         samples=[MetricSampleResponse.model_validate(s) for s in reversed(samples)],
         health_checks=[HealthCheckResponse.model_validate(c) for c in reversed(checks)],
     )
+
+
+@router.get("/containers/{container_id}/logs", summary="Dernières lignes Docker d’un conteneur surveillé")
+def container_logs(
+    container_id: int,
+    _: Annotated[User, Depends(require_admin)],
+    db: DbSession,
+    gateway: Annotated[DockerGateway, Depends(get_docker_gateway)],
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> ContainerLogs:
+    eligible = monitored_containers(db, container_id)
+    if not eligible:
+        raise ResourceNotFoundException("Conteneur non surveillé ou introuvable.")
+    container = eligible[0]
+    if (container.application.compose_project == get_settings().recoverai_compose_project
+            or container.labels.get("recoverai.ignore", "").strip().lower() == "true"):
+        raise ResourceNotFoundException("Conteneur exclu de la surveillance.")
+    try:
+        raw = gateway.tail_logs(container.docker_id, limit)
+    except ContainerNotFoundError:
+        raise ResourceNotFoundException("Conteneur absent de Docker.") from None
+    except DockerUnavailableError:
+        raise HTTPException(status_code=503, detail="Lecture des logs Docker indisponible.") from None
+    response.headers["Cache-Control"] = "no-store"
+    return ContainerLogs(container_id=container.id, fetched_at=datetime.now(timezone.utc), lines=parse_tail(raw, limit))

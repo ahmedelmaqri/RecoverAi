@@ -89,7 +89,7 @@ def run_health_check(container: Container, url: str, http: httpx.Client, now: da
     return result
 
 
-def monitored_containers(db: Session) -> list[Container]:
+def monitored_containers(db: Session, container_id: Optional[int] = None) -> list[Container]:
     stmt = (
         select(Container)
         .join(Container.application)
@@ -100,6 +100,8 @@ def monitored_containers(db: Session) -> list[Container]:
         )
         .order_by(Container.id)
     )
+    if container_id is not None:
+        stmt = stmt.where(Container.id == container_id)
     return list(db.execute(stmt).scalars())
 
 

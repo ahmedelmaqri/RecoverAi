@@ -5,7 +5,7 @@ from app.database.models.base import Base, TimestampMixin
 from app.database.models.chaos import ChaosRun, ChaosScenario
 from app.database.models.container import Container
 from app.database.models.environment import Environment
-from app.database.models.incident import Alert, Incident, IncidentEvent
+from app.database.models.incident import Alert, Incident, IncidentEvent, NotificationRead
 from app.database.models.metrics import HealthCheckResult, MetricSample
 from app.database.models.remediation import (
     Approval,
@@ -33,6 +33,7 @@ __all__ = [
     "Alert",
     "Incident",
     "IncidentEvent",
+    "NotificationRead",
     "Diagnosis",
     "RemediationAction",
     "RemediationExecution",

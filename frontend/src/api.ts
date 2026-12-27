@@ -59,7 +59,7 @@ export interface Page<T> { items: T[]; total: number; limit: number; offset: num
 export interface User { id: number; email: string; full_name: string | null; role: "admin" | "operator" }
 
 export interface Sample {
-  collected_at: string; status: string; state: string | null; health: string | null;
+  collected_at: string; restart_count: number | null; status: string; state: string | null; health: string | null;
   cpu_percent: number | null; memory_percent: number | null; log_error_count: number | null;
 }
 export interface Check {
@@ -67,12 +67,14 @@ export interface Check {
   error: string | null; dependencies: Record<string, string> | null;
 }
 export interface Overview {
+  open_incident_ids: number[];
   container_id: number; name: string; application: string; application_id: number;
   baseline_state: "collecting" | "learning" | "ready"; latest_sample: Sample | null; latest_health_check: Check | null;
 }
 export interface Metrics { container_id: number; samples: Sample[]; health_checks: Check[] }
 
 export interface Container {
+  labels: Record<string, string>; ports: string[]; restart_count: number; last_seen_at: string | null;
   id: number; name: string; image: string; service_name: string | null; state: string; health: string | null;
   is_monitored: boolean; is_remediation_allowed: boolean; is_chaos_target: boolean;
 }
@@ -165,3 +167,16 @@ export interface Results {
   recovery: { campaign: string; summary: Record<string, RecoveryBlock> } | null;
   baseline_b0: { seed: number; window_seconds: number; summary: Record<string, Omit<RecoveryBlock, "cause_correct">> } | null;
 }
+
+export interface IncidentNotice {
+  id: number; created_at: string; incident_id: number; title: string; application: string;
+  to_status: string; read: boolean;
+}
+export interface NoticePage extends Page<IncidentNotice> { unread: number }
+
+export interface LogLine {
+  at: string | null;
+  level: "info" | "warn" | "error" | "debug" | "other";
+  message: string;
+}
+export interface ContainerLogs { container_id: number; fetched_at: string; lines: LogLine[] }

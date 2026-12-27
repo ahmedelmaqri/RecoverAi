@@ -5,7 +5,7 @@ export const UserContext = createContext<User | null>(null);
 export const useUser = () => useContext(UserContext)!;
 
 /** Lit une ressource et la relit régulièrement. path = null : rien à lire pour l'instant. */
-export function useApi<T>(path: string | null, everyMs = 0) {
+export function useApi<T>(path: string | null, everyMs = 0, revision = 0) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const current = useRef(path);
@@ -33,7 +33,7 @@ export function useApi<T>(path: string | null, everyMs = 0) {
     if (!everyMs) return;
     const id = setInterval(() => !document.hidden && void reload(), everyMs);
     return () => clearInterval(id);
-  }, [reload, everyMs]);
+  }, [reload, everyMs, revision]);
 
   return { data, error, reload };
 }

@@ -29,17 +29,17 @@ export function Incidents() {
         <Empty>{openOnly ? "Aucun incident en cours." : "Aucun incident enregistré."}</Empty>
       ) : (
         <div className="scroll">
-          <table>
+          <table className="responsive">
             <thead><tr><th>Incident</th><th>Application</th><th>État</th><th>Détecté</th><th className="num">Durée</th><th className="num">Alertes</th></tr></thead>
             <tbody>
               {data.items.map((i) => (
                 <tr key={i.id}>
                   <td><Link to={`/incidents/${i.id}`}>{i.title}</Link></td>
-                  <td>{i.application}</td>
-                  <td><Status value={INCIDENT_STATUS[i.status]} /></td>
-                  <td className="nowrap">{date(i.detected_at)}</td>
-                  <td className="num nowrap">{duration(((i.resolved_at ? Date.parse(i.resolved_at) : now) - Date.parse(i.detected_at)) / 1000)}</td>
-                  <td className="num">{i.alert_count}</td>
+                  <td data-label="Application">{i.application}</td>
+                  <td data-label="État"><Status value={INCIDENT_STATUS[i.status]} /></td>
+                  <td data-label="Détecté" className="nowrap">{date(i.detected_at)}</td>
+                  <td data-label="Durée" className="num nowrap">{duration(((i.resolved_at ? Date.parse(i.resolved_at) : now) - Date.parse(i.detected_at)) / 1000)}</td>
+                  <td data-label="Alertes" className="num">{i.alert_count}</td>
                 </tr>
               ))}
             </tbody>

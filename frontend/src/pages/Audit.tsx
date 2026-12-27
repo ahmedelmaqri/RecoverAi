@@ -33,15 +33,15 @@ export function Audit() {
       <Problem error={error} />
       {!data ? !error && <Loading /> : data.items.length === 0 ? <Empty>Aucune entrée pour ce filtre.</Empty> : (
         <div className="scroll">
-          <table>
+          <table className="responsive">
             <thead><tr><th>Date</th><th>Action</th><th>Auteur</th><th>Détail</th></tr></thead>
             <tbody>
               {data.items.map((e) => (
                 <tr key={e.id}>
                   <td className="nowrap">{date(e.created_at)}</td>
-                  <td>{AUDIT_ACTION[e.action] ?? e.action}</td>
-                  <td>{e.user_email ?? "RecoverAI"}</td>
-                  <td>{details(e)}{typeof e.details.incident_id === "number" && <> <Link to={`/incidents/${e.details.incident_id}`}>Voir l'incident</Link></>}</td>
+                  <td data-label="Action">{AUDIT_ACTION[e.action] ?? e.action}</td>
+                  <td data-label="Auteur">{e.user_email ?? "RecoverAI"}</td>
+                  <td data-label="Détail">{details(e)}{typeof e.details.incident_id === "number" && <> <Link to={`/incidents/${e.details.incident_id}`}>Voir l'incident</Link></>}</td>
                 </tr>
               ))}
             </tbody>

@@ -80,15 +80,15 @@ function Validated({ id, admin }: { id: number; admin: boolean }) {
   return (
     <Section title={data.name} aside={<span className="muted">{ENVIRONMENT[data.environment.name] ?? data.environment.name}</span>}>
       <div className="scroll">
-        <table>
+        <table className="responsive">
           <thead><tr><th>Conteneur</th><th>État</th>{RIGHTS.map(([, label]) => <th key={label} className="center">{label}</th>)}</tr></thead>
           <tbody>
             {data.containers.filter((c) => c.state !== "removed").map((c) => (
               <tr key={c.id}>
                 <td>{c.name}<br /><span className="muted small">{c.image}</span></td>
-                <td><Status value={CONTAINER_STATE[c.state]} /></td>
+                <td data-label="État"><Status value={CONTAINER_STATE[c.state]} /></td>
                 {RIGHTS.map(([key, label]) => (
-                  <td key={key} className="center">
+                  <td data-label={label} key={key} className="center">
                     <input type="checkbox" checked={c[key]} disabled={!admin || busy} aria-label={`${label} : ${c.name}`}
                       onChange={(e) => { const checked = e.target.checked; void run(() => patch(`/infrastructure/containers/${c.id}`, { [key]: checked })).then(() => reload()); }} />
                   </td>

@@ -6,6 +6,7 @@ et la collecte ne donnent jamais le droit d'exécuter une action corrective).
 """
 from dataclasses import dataclass, field
 from datetime import datetime
+from json import JSONDecodeError
 from typing import Any, Iterator, Optional, Protocol
 
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
@@ -72,6 +73,10 @@ class DockerGateway(Protocol):
 
     def container_logs(self, docker_id: str, since: datetime) -> str:
         """Logs stdout/stderr produits depuis `since`."""
+        ...
+
+    def tail_logs(self, docker_id: str, limit: int) -> str:
+        """Dernières lignes horodatées sans ouvrir de flux permanent."""
         ...
 
 
@@ -178,7 +183,7 @@ class SdkDockerGateway:
 
         try:
             return usage_from_stats(self._get(docker_id).stats(stream=False))
-        except DockerException as exc:
+        except (DockerException, JSONDecodeError) as exc:
             raise DockerUnavailableError(f"Lecture des stats impossible : {exc}") from exc
 
     def container_logs(self, docker_id: str, since: datetime) -> str:
@@ -188,6 +193,16 @@ class SdkDockerGateway:
             raw = self._get(docker_id).logs(stdout=True, stderr=True, since=since, timestamps=False)
         except DockerException as exc:
             raise DockerUnavailableError(f"Lecture des logs impossible : {exc}") from exc
+        return raw.decode("utf-8", errors="replace")
+
+    def tail_logs(self, docker_id: str, limit: int) -> str:
+        from docker.errors import DockerException
+        from requests.exceptions import RequestException
+
+        try:
+            raw = self._get(docker_id).logs(stdout=True, stderr=True, tail=limit, timestamps=True, follow=False)
+        except (DockerException, RequestException) as exc:
+            raise DockerUnavailableError("Lecture des logs impossible.") from exc
         return raw.decode("utf-8", errors="replace")
 
     def close(self) -> None:

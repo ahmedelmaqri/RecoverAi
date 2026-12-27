@@ -11,6 +11,7 @@ from typing import Any, Iterator, Optional, Protocol
 
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
+LOG_RETRY_LIMIT = 5000
 
 
 class DockerUnavailableError(RuntimeError):
@@ -71,8 +72,8 @@ class DockerGateway(Protocol):
         """Consommation CPU / mémoire instantanée d'un conteneur en marche."""
         ...
 
-    def container_logs(self, docker_id: str, since: datetime) -> str:
-        """Logs stdout/stderr produits depuis `since`."""
+    def container_logs(self, docker_id: str, since: datetime, *, until: Optional[datetime] = None) -> str:
+        """Logs stdout/stderr depuis `since` inclus jusqu'à `until` exclu."""
         ...
 
     def tail_logs(self, docker_id: str, limit: int) -> str:
@@ -186,23 +187,51 @@ class SdkDockerGateway:
         except (DockerException, JSONDecodeError) as exc:
             raise DockerUnavailableError(f"Lecture des stats impossible : {exc}") from exc
 
-    def container_logs(self, docker_id: str, since: datetime) -> str:
-        from docker.errors import DockerException
-
-        try:
-            raw = self._get(docker_id).logs(stdout=True, stderr=True, since=since, timestamps=False)
-        except DockerException as exc:
-            raise DockerUnavailableError(f"Lecture des logs impossible : {exc}") from exc
-        return raw.decode("utf-8", errors="replace")
-
-    def tail_logs(self, docker_id: str, limit: int) -> str:
+    @staticmethod
+    def _read_logs(container, **options) -> bytes:
         from docker.errors import DockerException
         from requests.exceptions import RequestException
 
         try:
-            raw = self._get(docker_id).logs(stdout=True, stderr=True, tail=limit, timestamps=True, follow=False)
+            raw = container.logs(stdout=True, stderr=True, timestamps=True, follow=False, **options)
         except (DockerException, RequestException) as exc:
             raise DockerUnavailableError("Lecture des logs impossible.") from exc
+        # Le démon peut renvoyer une erreur dans le flux, même après des lignes valides.
+        # Les messages de l'application, eux, commencent par un horodatage Docker.
+        if raw.startswith(b"Error grabbing logs:") or b"\nError grabbing logs:" in raw:
+            raise DockerUnavailableError("Journal Docker illisible.")
+        return raw
+
+    def container_logs(self, docker_id: str, since: datetime, *, until: Optional[datetime] = None) -> str:
+        container = self._get(docker_id)
+        try:
+            raw = self._read_logs(container, since=since)
+        except DockerUnavailableError:
+            # Une ancienne entrée corrompue peut bloquer le parcours depuis le début
+            # du fichier. Docker peut encore lire les entrées récentes depuis la fin.
+            raw = self._read_logs(container, since=since, tail=LOG_RETRY_LIMIT)
+            if len(raw.splitlines()) >= LOG_RETRY_LIMIT:
+                raise DockerUnavailableError("Fenêtre de logs Docker potentiellement tronquée.") from None
+
+        # Le SDK arrondit since à la seconde. Filtrer précisément évite de
+        # recompter une ligne lors de deux collectes consécutives.
+        messages = []
+        for line in raw.decode("utf-8", errors="replace").split("\n"):
+            if not line:
+                continue
+            stamp, sep, message = line.partition(" ")
+            try:
+                at = datetime.fromisoformat(stamp)
+            except ValueError:
+                raise DockerUnavailableError("Horodatage Docker illisible.") from None
+            if not sep or at.tzinfo is None:
+                raise DockerUnavailableError("Ligne de journal Docker incomplète.")
+            if at >= since and (until is None or at < until):
+                messages.append(message)
+        return "\n".join(messages)
+
+    def tail_logs(self, docker_id: str, limit: int) -> str:
+        raw = self._read_logs(self._get(docker_id), tail=limit)
         return raw.decode("utf-8", errors="replace")
 
     def close(self) -> None:

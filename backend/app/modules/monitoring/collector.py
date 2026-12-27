@@ -157,7 +157,7 @@ def collect_container(
         last = _last_collection(db, container.id)
         since = _as_utc(last) if last else now - timedelta(seconds=settings.collection_interval_seconds)
         try:
-            counts = count_log_patterns(gateway.container_logs(container.docker_id, since))
+            counts = count_log_patterns(gateway.container_logs(container.docker_id, since, until=now))
             for key, value in counts.items():
                 setattr(sample, key, value)
         except (ContainerNotFoundError, DockerUnavailableError) as exc:

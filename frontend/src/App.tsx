@@ -16,6 +16,7 @@ import { Login } from "./pages/Login";
 import { Logs } from "./pages/Logs";
 import { Overview } from "./pages/Overview";
 import { ResultsPage } from "./pages/ResultsPage";
+import { Users } from "./pages/Users";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -41,13 +42,13 @@ export default function App() {
   return (
     <UserContext.Provider value={user}>
       <BrowserRouter>
-        <Shell user={user} onLogout={() => void logout()} />
+        <Shell user={user} onLogout={() => void logout()} onUserChange={setUser} />
       </BrowserRouter>
     </UserContext.Provider>
   );
 }
 
-function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
+function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => void; onUserChange: (user: User) => void }) {
   const admin = user.role === "admin";
   const { bell, center } = useNotifications();
   const pending = useApi<Page<Approval>>(admin ? "/approvals?status=PENDING&limit=1" : null, 2000);
@@ -72,7 +73,11 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       <h2>Analyse</h2>
       {item("/pannes", "lab", "Pannes de test")}
       {item("/resultats", "chart", "Résultats")}
-      {admin && item("/audit", "audit", "Journal d’audit")}
+      {admin && <>
+        <h2>Administration</h2>
+        {item("/utilisateurs", "users", "Utilisateurs")}
+        {item("/audit", "audit", "Journal d’audit")}
+      </>}
     </nav>
   );
   const account = (
@@ -113,6 +118,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/applications" element={<Applications />} />
           <Route path="/pannes" element={<Faults />} />
           <Route path="/resultats" element={<ResultsPage />} />
+          <Route path="/utilisateurs" element={admin ? <Users onUserChange={onUserChange} /> : <Navigate to="/" replace />} />
           <Route path="/audit" element={admin ? <Audit /> : <Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

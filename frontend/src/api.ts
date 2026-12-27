@@ -57,6 +57,10 @@ export const patch = <T>(path: string, body: unknown) => request<T>("PATCH", pat
 
 export interface Page<T> { items: T[]; total: number; limit: number; offset: number }
 export interface User { id: number; email: string; full_name: string | null; role: "admin" | "operator" }
+export interface Account extends User { is_active: boolean; created_at: string; updated_at: string }
+export interface UserPage extends Page<Account> {
+  counts: { total: number; active: number; active_admins: number };
+}
 
 export interface Sample {
   collected_at: string; restart_count: number | null; status: string; state: string | null; health: string | null;

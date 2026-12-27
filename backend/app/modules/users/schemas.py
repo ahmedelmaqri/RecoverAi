@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.pagination import Page
 from app.core.validators import normalize_email
 
 RoleName = Literal["admin", "operator"]
@@ -42,3 +43,14 @@ class UserResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class UserCounts(BaseModel):
+    total: int
+    active: int
+    active_admins: int
+
+
+class UserPage(Page[UserResponse]):
+    """Le total paginé suit les filtres. Les compteurs couvrent tous les comptes."""
+    counts: UserCounts

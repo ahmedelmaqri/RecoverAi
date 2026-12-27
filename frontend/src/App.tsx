@@ -19,6 +19,7 @@ import { ResultsPage } from "./pages/ResultsPage";
 import { Users } from "./pages/Users";
 import { Environments } from "./pages/Environments";
 import { Settings } from "./pages/Settings";
+import { MachineLearning } from "./pages/MachineLearning";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -75,6 +76,7 @@ function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => v
       {admin && item("/approbations", "approval", "Approbations", waiting)}
       <h2>Analyse</h2>
       {item("/pannes", "lab", "Pannes de test")}
+      {item("/machine-learning", "forest", "Machine Learning")}
       {item("/resultats", "chart", "Résultats")}
       <h2>{admin ? "Administration" : "Configuration"}</h2>
       {admin && item("/utilisateurs", "users", "Utilisateurs")}
@@ -121,6 +123,7 @@ function Shell({ user, onLogout, onUserChange }: { user: User; onLogout: () => v
           <Route path="/applications" element={<Applications />} />
           <Route path="/pannes" element={<Faults />} />
           <Route path="/resultats" element={<ResultsPage />} />
+          <Route path="/machine-learning" element={<MachineLearning />} />
           <Route path="/utilisateurs" element={admin ? <Users onUserChange={onUserChange} /> : <Navigate to="/" replace />} />
           <Route path="/environnements" element={<Environments />} />
           <Route path="/parametres" element={admin ? <Settings {...preferences} /> : <Navigate to="/" replace />} />

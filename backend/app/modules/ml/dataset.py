@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.database import SessionLocal
-from app.database.models import AuditLog, ChaosRun, Container, HealthCheckResult, MetricSample
+from app.database.models import Application, AuditLog, ChaosRun, Container, HealthCheckResult, MetricSample
 from app.modules.chaos import catalog
 from app.modules.ml import features as F
 
@@ -86,24 +86,41 @@ def _fault(run: ChaosRun) -> Optional[F.Fault]:
     )
 
 
-def load_lab(db: Session) -> tuple[list[F.Sample], list[F.Sample], list[F.Check], list[F.Fault], list[ChaosRun]]:
-    runs = list(db.execute(select(ChaosRun).order_by(ChaosRun.id)).scalars())
-    if not runs:
-        raise SystemExit("Aucune panne injectée : lancez d'abord une campagne du Chaos Lab.")
-    application_id = runs[0].container.application_id
-    containers = db.execute(select(Container).where(Container.application_id == application_id)).scalars()
+class LabUnavailable(Exception):
+    """Impossible de sélectionner un jeu de mesures de laboratoire sans ambiguïté."""
+
+
+def load_lab(
+    db: Session, *, preview: bool = False,
+) -> tuple[list[F.Sample], list[F.Sample], list[F.Check], list[F.Fault], list[ChaosRun]]:
+    labs = list(db.scalars(select(Application.id).where(
+        Application.compose_project == get_settings().chaos_lab_compose_project
+    )))
+    if not labs:
+        raise LabUnavailable("Le laboratoire Docker n’a pas encore été découvert.")
+    if len(labs) != 1:
+        raise LabUnavailable("Plusieurs applications correspondent au laboratoire. Vérifiez la découverte Docker.")
+    containers = list(db.scalars(select(Container).where(Container.application_id == labs[0]).order_by(Container.id)))
     by_service = {c.service_name: c for c in containers}
     api, lab_db = by_service.get(catalog.API_SERVICE), by_service.get(catalog.DB_SERVICE)
     if api is None:
-        raise SystemExit("Conteneur lab-api introuvable dans l'application de laboratoire.")
+        raise LabUnavailable("Conteneur lab-api introuvable dans l'application de laboratoire.")
+    runs = list(db.scalars(
+        select(ChaosRun).join(ChaosRun.container).where(Container.application_id == labs[0])
+        .options(selectinload(ChaosRun.scenario)).order_by(ChaosRun.id)
+    ))
 
     def samples(container: Optional[Container]) -> list[F.Sample]:
         if container is None:
             return []
-        rows = db.execute(select(MetricSample).where(MetricSample.container_id == container.id)).scalars()
+        if preview:
+            points = db.execute(select(MetricSample.collected_at, MetricSample.state, MetricSample.status)
+                                .where(MetricSample.container_id == container.id))
+            return [F.Sample(t=_utc(t), state=state, status=status) for t, state, status in points]
+        rows = db.scalars(select(MetricSample).where(MetricSample.container_id == container.id))
         return [_sample(r) for r in rows]
 
-    checks = db.execute(select(HealthCheckResult).where(HealthCheckResult.container_id == api.id)).scalars()
+    checks = [] if preview else db.scalars(select(HealthCheckResult).where(HealthCheckResult.container_id == api.id))
     faults = [f for f in (_fault(r) for r in runs) if f is not None]
     return samples(api), samples(lab_db), [_check(c) for c in checks], faults, runs
 
@@ -210,16 +227,18 @@ def summarize(rows: list[dict], runs: list[ChaosRun], history: Optional[list[dic
     eligible = {(r.id, r.label) for r in runs if _usable(r)}
     exported = {(row["run_id"], row["label"]) for row in rows if row["label"] != F_NORMAL}
     faults_per_class = Counter(label for _, label in eligible & exported)
-    normal_hours = sum(
+    normal_seconds = sum(
         interval_at(datetime.fromisoformat(r["window_end"]), history, interval) if history else interval
         for r in rows if r["label"] == F_NORMAL
-    ) / 3600
+    )
+    normal_hours = normal_seconds / 3600
     return {
         "rows": len(rows),
         "rows_per_label": dict(sorted(Counter(r["label"] for r in rows).items())),
         "faults_per_label": {label: faults_per_class.get(label, 0) for label in catalog.FAULT_LABELS},
         "failed_runs": [r.id for r in runs if r.status != "completed"],
         "normal_hours": round(normal_hours, 2),
+        "normal_seconds": normal_seconds,
         "campaigns": sorted({r.campaign for r in runs if r.campaign}),
         "run_seeds": {r.id: r.seed for r in runs},
         "meets_minimums": {
@@ -234,6 +253,8 @@ F_NORMAL = catalog.NORMAL
 
 def export(db: Session, out: Path) -> dict:
     api, lab_db, checks, faults, runs = load_lab(db)
+    if not runs:
+        raise LabUnavailable("Aucune panne injectée : lancez d'abord une campagne du Chaos Lab.")
     rows = F.build_rows(api, lab_db, checks, faults)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", newline="", encoding="utf-8") as handle:
@@ -265,7 +286,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", default="data/dataset.csv")
     args = parser.parse_args(argv)
     with SessionLocal() as db:
-        meta = export(db, Path(args.out))
+        try:
+            meta = export(db, Path(args.out))
+        except LabUnavailable as exc:
+            raise SystemExit(str(exc)) from exc
     print(json.dumps({k: meta[k] for k in ("rows", "rows_per_label", "faults_per_label", "normal_hours", "meets_minimums")}, indent=2))
 
 

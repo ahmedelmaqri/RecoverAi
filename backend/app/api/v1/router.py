@@ -9,6 +9,7 @@ from app.modules.incidents.router import router as incidents_router
 from app.modules.discovery.router import infrastructure_router
 from app.modules.discovery.router import router as discovery_router
 from app.modules.environments.router import router as environments_router
+from app.modules.ml.router import router as ml_router
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.remediation.router import router as remediation_router
 from app.modules.results.router import router as results_router
@@ -31,5 +32,6 @@ api_v1_router.include_router(notifications_router)
 api_v1_router.include_router(remediation_router)
 api_v1_router.include_router(audit_router)
 api_v1_router.include_router(results_router)
+api_v1_router.include_router(ml_router)
 
 __all__ = ["api_v1_router"]

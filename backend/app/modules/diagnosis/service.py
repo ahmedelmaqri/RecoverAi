@@ -15,6 +15,7 @@ incident, sinon RecoverAI pourrait réparer deux fois la même panne.
 """
 import json
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -55,13 +56,26 @@ Predictor = Callable[[dict], dict]
 
 
 @dataclass(frozen=True)
+class ModelInfo:
+    algorithm: str
+    trees: int
+    classes: list[str]
+    features: list[str]
+    seed: Optional[int]
+    dataset: Optional[str]
+    test_macro_f1: Optional[float]
+    card_compatible: bool
+
+
+@dataclass(frozen=True)
 class LoadedModel:
     predict: Predictor
     version: str
+    info: Optional[ModelInfo] = None
 
 
 @lru_cache(maxsize=1)
-def _load(path: str, modified: float) -> LoadedModel:
+def _load(path: str, modified: int, card_modified: Optional[int]) -> LoadedModel:
     import joblib
 
     from app.modules.ml.diagnosis import explain
@@ -69,16 +83,36 @@ def _load(path: str, modified: float) -> LoadedModel:
     model = joblib.load(path)
     if getattr(model, "n_features_in_", None) != len(F.FEATURES):
         raise ValueError("le modèle n'a pas été entraîné avec les caractéristiques actuelles")
-    card = Path(path).with_suffix(".json")
-    trained_on = json.loads(card.read_text(encoding="utf-8")).get("dataset", "") if card.exists() else ""
-    return LoadedModel(lambda row: explain(model, row), f"random_forest {trained_on}".strip()[:100])
+    classes = [str(label) for label in model.classes_]
+    trees = len(model.estimators_)
+    seed = model.random_state if type(model.random_state) is int else None
+    metadata = {}
+    if card_modified is not None:
+        metadata = json.loads(Path(path).with_suffix(".json").read_text(encoding="utf-8"))
+    params = metadata.get("params")
+    compatible = (
+        metadata.get("type") == type(model).__name__
+        and metadata.get("features") == F.FEATURES
+        and metadata.get("classes") == classes
+        and isinstance(params, dict)
+        and params.get("n_estimators") == trees
+        and params.get("random_state") == seed
+    )
+    source = metadata.get("dataset")
+    dataset = Path(source).name if compatible and isinstance(source, str) and source else None
+    score = metadata.get("test_macro_f1")
+    if not compatible or type(score) not in (float, int) or not math.isfinite(score) or not 0 <= score <= 1:
+        score = None
+    info = ModelInfo(type(model).__name__, trees, classes, F.FEATURES, seed, dataset, score, compatible)
+    return LoadedModel(lambda row: explain(model, row), f"random_forest {dataset or ''}".strip()[:100], info)
 
 
 def load_model() -> Optional[LoadedModel]:
     """Modèle entraîné, ou None s'il est absent ou illisible (diagnostic indéterminé)."""
     path = Path(get_settings().diagnosis_model_path)
     try:
-        return _load(str(path), path.stat().st_mtime)
+        card = path.with_suffix(".json")
+        return _load(str(path), path.stat().st_mtime_ns, card.stat().st_mtime_ns if card.exists() else None)
     except FileNotFoundError:
         logger.warning("Modèle de diagnostic absent (%s).", path)
     except Exception:  # noqa: BLE001 - un modèle illisible ne doit pas arrêter la collecte

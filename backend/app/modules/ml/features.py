@@ -270,7 +270,10 @@ def build_rows(
     db_samples: list[Sample],
     checks: list[Check],
     faults: list[Fault],
+    *,
+    include_features: bool = True,
 ) -> list[dict]:
+    """Même sélection pour l'aperçu et le CSV. Seul l'export calcule les valeurs des indicateurs."""
     api, db, hc = _Series(api_samples), _Series(db_samples), _Series(checks)
     rows = []
     for t in api.times:
@@ -278,7 +281,9 @@ def build_rows(
         labelled = label_window(start, t, faults)
         if labelled is None:
             continue
-        window = features_at(t, api, db, hc)
+        if not include_features and len(api.between(start, t)) < MIN_WINDOW_SAMPLES:
+            continue
+        window = features_at(t, api, db, hc) if include_features else {}
         if window is None:
             continue
         label, group, fault = labelled

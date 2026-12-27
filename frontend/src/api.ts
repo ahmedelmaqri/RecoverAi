@@ -25,7 +25,7 @@ function detailOf(body: unknown, status: number): string {
   return `Le serveur a répondu ${status}.`;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const token = session.get();
   let response: Response;
   try {
@@ -40,15 +40,32 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   } catch {
     throw new ApiError(0, "L'API ne répond pas. Vérifiez que le backend est démarré.");
   }
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
     if (response.status === 401 && token) {
       session.clear();
       window.dispatchEvent(new Event(SESSION_EXPIRED));
     }
     throw new ApiError(response.status, detailOf(data, response.status));
   }
-  return data as T;
+  return response;
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await send(method, path, body);
+  return (response.status === 204 ? null : await response.json().catch(() => null)) as T;
+}
+
+export async function downloadDataset() {
+  const response = await send("GET", "/ml/dataset.csv");
+  if (!response.headers.get("content-type")?.startsWith("text/csv")) throw new Error("Le fichier CSV est indisponible.");
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]
+    ?? "recoverai-dataset-" + new Date().toISOString().slice(0, 10) + ".csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 export const get = <T>(path: string) => request<T>("GET", path);
@@ -56,6 +73,23 @@ export const post = <T>(path: string, body: unknown = {}) => request<T>("POST", 
 export const patch = <T>(path: string, body: unknown) => request<T>("PATCH", path, body);
 
 export interface Page<T> { items: T[]; total: number; limit: number; offset: number }
+export interface ModelStatus {
+  status: "loaded" | "missing" | "unreadable";
+  version: string | null;
+  info: {
+    algorithm: string; trees: number; classes: string[]; features: string[];
+    seed: number | null; dataset: string | null; test_macro_f1: number | null; card_compatible: boolean;
+  } | null;
+}
+export interface DatasetOverview {
+  message: string | null; rows: number; rows_per_label: Record<string, number>; faults_per_label: Record<string, number>;
+  normal_seconds: number; min_normal_seconds: number; min_faults_per_class: number;
+  meets_minimums: { normal_hours: boolean; faults_per_class: boolean };
+  excluded_runs: { failed: number; unfinished: number; remediation: number; no_window: number };
+  window_seconds: number; min_samples: number; collection_interval_seconds: number;
+  split_preview: { train: number; validation: number; test: number };
+  last_window: string | null;
+}
 export interface User { id: number; email: string; full_name: string | null; role: "admin" | "operator" }
 export interface Account extends User { is_active: boolean; created_at: string; updated_at: string }
 export interface UserPage extends Page<Account> {

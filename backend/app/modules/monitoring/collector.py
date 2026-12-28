@@ -2,8 +2,7 @@
 
 Seuls les conteneurs surveillés (is_monitored) d'applications validées sont
 collectés. Pour chacun : état Docker, stats CPU / mémoire, compteurs de motifs
-dans les logs et, si le label `recoverai.healthcheck.url` est présent, un health
-check HTTP (code, latence, dépendances déclarées).
+dans les logs et, si disponible, un contrôle HTTP déclaré ou découvert dans Docker.
 
 Une source en échec est enregistrée explicitement (status partial / error et
 message) ; la valeur manquante reste NULL, jamais 0.
@@ -20,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.modules.settings.service import read_preferences
 from app.database.models import (
     Application,
     ApplicationStatus,
@@ -28,10 +28,10 @@ from app.database.models import (
     MetricSample,
 )
 from app.integrations.docker import ContainerNotFoundError, DockerGateway, DockerUnavailableError
+from app.modules.monitoring.endpoints import health_url
 
 logger = logging.getLogger("recoverai.monitoring")
 
-HEALTHCHECK_URL_LABEL = "recoverai.healthcheck.url"
 REMOVED_STATE = "removed"
 
 LOG_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -89,7 +89,7 @@ def run_health_check(container: Container, url: str, http: httpx.Client, now: da
     return result
 
 
-def monitored_containers(db: Session) -> list[Container]:
+def monitored_containers(db: Session, container_id: Optional[int] = None) -> list[Container]:
     stmt = (
         select(Container)
         .join(Container.application)
@@ -100,6 +100,8 @@ def monitored_containers(db: Session) -> list[Container]:
         )
         .order_by(Container.id)
     )
+    if container_id is not None:
+        stmt = stmt.where(Container.id == container_id)
     return list(db.execute(stmt).scalars())
 
 
@@ -119,7 +121,6 @@ def _as_utc(value: datetime) -> datetime:
 def collect_container(
     db: Session, container: Container, gateway: DockerGateway, http: httpx.Client, now: datetime
 ) -> tuple[MetricSample, Optional[HealthCheckResult]]:
-    settings = get_settings()
     sample = MetricSample(container_id=container.id, collected_at=now)
     errors: list[str] = []
 
@@ -153,9 +154,9 @@ def collect_container(
 
         # 3. Logs depuis la collecte précédente.
         last = _last_collection(db, container.id)
-        since = _as_utc(last) if last else now - timedelta(seconds=settings.collection_interval_seconds)
+        since = _as_utc(last) if last else now - timedelta(seconds=read_preferences(db).collection_interval_seconds)
         try:
-            counts = count_log_patterns(gateway.container_logs(container.docker_id, since))
+            counts = count_log_patterns(gateway.container_logs(container.docker_id, since, until=now))
             for key, value in counts.items():
                 setattr(sample, key, value)
         except (ContainerNotFoundError, DockerUnavailableError) as exc:
@@ -163,7 +164,11 @@ def collect_container(
 
     # 4. Health check HTTP (indépendant de Docker).
     health_result = None
-    url = (container.labels or {}).get(HEALTHCHECK_URL_LABEL)
+    try:
+        url = health_url(container, gateway, inspected=info)
+    except (ContainerNotFoundError, DockerUnavailableError) as exc:
+        errors.append(f"health check: {exc}")
+        url = None
     if url:
         health_result = run_health_check(container, url, http, now)
 

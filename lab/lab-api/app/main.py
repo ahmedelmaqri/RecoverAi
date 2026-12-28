@@ -149,6 +149,12 @@ def fault_errors(payload: ErrorFault, faults: FaultsDep) -> dict:
     return {"started": "errors", **payload.model_dump()}
 
 
+@app.post("/faults/crash", status_code=status.HTTP_202_ACCEPTED, dependencies=faults_router_dependencies)
+def fault_crash(faults: FaultsDep) -> dict:
+    faults.crash()
+    return {"started": "crash"}
+
+
 @app.post("/faults/reset", dependencies=faults_router_dependencies)
 def fault_reset(faults: FaultsDep) -> dict:
     faults.reset()

@@ -1,0 +1,44 @@
+.section.logs { min-width: 0; }
+.logs .section-head { margin-bottom: 1.35rem; }
+.log-symbol {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  background: var(--tint); color: var(--act); border-radius: 11px;
+}
+.log-target { margin-right: auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.log-target span, .logs footer { color: var(--soft); font-size: .85rem; }
+.logs .btn, .log-filters, .logs footer, .log-empty { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.logs .btn { gap: .35rem; font-size: .91rem; }
+.log-filters { margin-bottom: 1.1rem; font-size: .91rem; }
+.log-filters label { position: relative; flex: 1 1 16rem; }
+.log-filters label svg { position: absolute; left: .82rem; top: 50%; transform: translateY(-50%); color: var(--soft); }
+.log-filters input[type=search] { width: 100%; padding-left: 2.45rem; }
+.log-viewport {
+  background: var(--page); overflow: auto; max-height: clamp(260px, 58vh, 820px);
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.log-viewport li {
+  padding: .65rem .95rem; display: grid; align-items: start;
+  grid-template-columns: 8.3rem 6.6rem minmax(0, 1fr); gap: .7rem; font-size: .85rem;
+}
+.log-viewport li + li { border-top: 1px solid var(--line); }
+.log-viewport li:hover { background: var(--sheet); }
+.log-viewport time { font-variant-numeric: tabular-nums; color: var(--soft); }
+.log-viewport code { overflow-wrap: anywhere; white-space: pre-wrap; font: .86rem/1.55 ui-monospace, monospace; }
+.log-level {
+  justify-self: start; font-size: .77rem; font-weight: 600; border-radius: 5px;
+  padding: .1rem .5rem; color: var(--soft); background: color-mix(in srgb, currentColor 10%, var(--sheet));
+}
+.log-level.info { color: var(--act); }
+.log-level.error { color: var(--bad); }
+.log-level.warn { color: var(--warn); }
+.log-level.debug { color: var(--purple); }
+.log-empty { min-height: 14rem; justify-content: center; padding: 1rem; color: var(--soft); }
+.logs footer { justify-content: space-between; margin-top: 1rem; }
+@media (max-width: 720px) {
+  .log-filters label { flex-basis: 100%; }
+  .log-filters select { flex: 1 1 auto; }
+  .log-viewport li { grid-template-columns: 1fr auto; gap: .35rem; padding: .75rem; }
+  .log-viewport code { grid-column: 1 / -1; }
+  .log-target { flex: 1 1 calc(100% - 60px); }
+  .logs .status { margin-right: auto; }
+}

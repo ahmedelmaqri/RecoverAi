@@ -41,6 +41,10 @@ class ContainerOverview(BaseModel):
     container_id: int
     name: str
     application: str
+    application_id: int
+    # collecting (aucune décision), learning (confiance faible) ou ready.
+    baseline_state: str
+    open_incident_ids: list[int]
     latest_sample: Optional[MetricSampleResponse] = None
     latest_health_check: Optional[HealthCheckResponse] = None
 

@@ -9,6 +9,7 @@ from app.core.rate_limit import LoginAttemptLimiter, get_login_limiter
 from app.core.security import create_access_token
 from app.database import get_db
 from app.database.models import User
+from app.modules.audit import service as audit
 from app.modules.auth.schemas import (
     LoginRequest,
     LogoutResponse,
@@ -50,6 +51,8 @@ def login(
     user = authenticate_user(db, payload.email, payload.password)
     if not user:
         limiter.register_failure(limiter_key)
+        audit.record(db, "auth.login_failed", email=payload.email, ip=client_ip)
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiants invalides.",
@@ -57,6 +60,8 @@ def login(
         )
 
     limiter.reset(limiter_key)
+    audit.record(db, "auth.login", user, "user", user.id, ip=client_ip)
+    db.commit()
     settings = get_settings()
     role_name = user.role.name if user.role else "operator"
     token = create_access_token(user_id=user.id, role=role_name)

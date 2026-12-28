@@ -55,6 +55,41 @@ class Settings(BaseSettings):
     metrics_retention_days: int = Field(default=7, ge=1)
     health_check_timeout_seconds: float = Field(default=3.0, gt=0, le=10)
 
+    # Chaos Lab (lot 4.1, cahier §5.12)
+    # URL de lab-api vue depuis le worker de chaos (port publié sur l'hôte).
+    chaos_lab_api_url: str = "http://host.docker.internal:18080"
+    # Jeton exigé par les endpoints /faults de lab-api (même valeur que LAB_FAULT_TOKEN du lab).
+    lab_fault_token: str = ""
+    # Délai maximal pour que le lab redevienne sain après la procédure d'arrêt.
+    chaos_recovery_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+
+    # Détection (lot 4.2, cahier §5.5, §5.6) — k et m réglés sur le jeu de validation du 22/12/2026
+    # (valeurs de départ du cahier : k = 3, m = 2).
+    zscore_k: float = Field(default=6.0, gt=0)
+    zscore_m: int = Field(default=3, ge=1, le=20)
+    # Baseline : Collecting sous le minimum, Learning ensuite, Ready à 240 mesures (1 h à 15 s).
+    baseline_min_samples: int = Field(default=40, ge=20)
+    baseline_ready_samples: int = Field(default=240, ge=20)
+    incident_grouping_seconds: int = Field(default=120, ge=10)
+
+    # Diagnostic en ligne (lot 6, cahier §5.7)
+    # Modèle produit par app.modules.ml.evaluate. Absent : diagnostic « indéterminé », jamais d'action automatique.
+    diagnosis_model_path: str = "data/models/random_forest.joblib"
+    # La panne doit durer un peu pour être visible dans la fenêtre (même délai qu'à l'entraînement).
+    diagnosis_delay_seconds: int = Field(default=30, ge=0, le=300)
+    # Résultats des scripts d'évaluation, affichés par la page « Résultats » (lot 7).
+    results_dir: str = "data/results"
+    # Passé ce délai sans cause sûre, l'incident est confié à un humain.
+    diagnosis_deadline_seconds: int = Field(default=120, ge=30, le=900)
+
+    # Remédiation (lot 6, cahier §5.9, §5.10)
+    remediation_verify_seconds: int = Field(default=60, ge=10, le=600)
+    remediation_verify_poll_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Contrôles réussis d'affilée avant de déclarer le service rétabli.
+    remediation_verify_successes: int = Field(default=3, ge=1, le=10)
+    # Une remédiation confiée au worker mais jamais démarrée est annulée.
+    remediation_stale_seconds: int = Field(default=600, ge=60)
+
 
 @lru_cache
 def get_settings() -> Settings:

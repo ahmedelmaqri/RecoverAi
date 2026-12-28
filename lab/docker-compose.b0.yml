@@ -1,0 +1,18 @@
+# Baseline B0 du cahier (§7.2) : le même lab, réparé seulement par « restart: always » de Docker.
+#
+#   docker compose -p recoverai-lab-b0 -f lab/docker-compose.yml -f lab/docker-compose.b0.yml up -d --build
+#
+# Projet et port séparés : il tourne à côté du lab surveillé par RecoverAI, qui l'ignore.
+services:
+  lab-db:
+    restart: always
+    labels:
+      recoverai.ignore: "true"
+
+  lab-api:
+    image: recoverai-lab-api:b0
+    restart: always
+    ports: !override
+      - "18081:8000"
+    labels:
+      recoverai.ignore: "true"

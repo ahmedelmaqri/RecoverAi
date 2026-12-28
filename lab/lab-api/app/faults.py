@@ -5,6 +5,7 @@ les arrête toutes immédiatement. Les limites mem_limit / cpus du conteneur
 protègent le PC : une fuite mémoire se termine au pire par un OOMKill.
 """
 import logging
+import os
 import random
 import threading
 import time
@@ -14,6 +15,8 @@ from typing import Callable, Optional
 logger = logging.getLogger("lab-api.faults")
 
 MAX_DURATION_SECONDS = 600
+# Même code de sortie qu'un SIGKILL.
+CRASH_EXIT_CODE = 137
 
 
 @dataclass
@@ -95,6 +98,20 @@ class FaultManager:
             self._expire()
             fault = self._faults.get("errors")
             return fault is not None and self._rng.random() < fault.params["error_rate"]
+
+    # --- plantage -----------------------------------------------------------
+
+    def crash(self, delay_seconds: float = 0.2, exit_process: Callable[[int], None] = os._exit) -> None:
+        """Le processus meurt de lui-même, juste après avoir répondu.
+
+        Docker considère `docker kill` comme un arrêt volontaire et ne relance pas le
+        conteneur, même avec « restart: always ». Un vrai plantage vient de l'intérieur :
+        c'est ce qu'il faut pour mesurer équitablement la baseline B0.
+        """
+        logger.critical("Plantage simulé : arrêt immédiat du processus.")
+        timer = threading.Timer(delay_seconds, exit_process, args=(CRASH_EXIT_CODE,))
+        timer.daemon = True
+        timer.start()
 
     # --- CPU ----------------------------------------------------------------
 

@@ -43,6 +43,8 @@ services:
     ports:
       - "18080:8000"
     labels:
+      # Source déclarée pour la carte, sans surveiller ni autoriser le générateur.
+      recoverai.traffic-source: "lab-load"
       # Health check HTTP lu par la collecte de RecoverAI (lot 3.2), via le port publié sur l'hôte.
       recoverai.healthcheck.url: "http://host.docker.internal:18080/health"
     mem_limit: 256m

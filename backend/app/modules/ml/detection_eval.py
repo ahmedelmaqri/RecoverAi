@@ -114,6 +114,10 @@ def load_timeline(samples_csv: Path, checks_csv: Path, faults_csv: Path, interva
                     end=_parse_t(row["end"]) if row["end"] else None,
                     recovered=_parse_t(row["recovered"]) if row["recovered"] else None,
                     completed=_bool(row["completed"]) is True,
+                    intervention_at=_parse_t(row["intervention_at"]) if row.get("intervention_at") else None,
+                    service_recovered_at=(
+                        _parse_t(row["service_recovered_at"]) if row.get("service_recovered_at") else None
+                    ),
                 )
             )
     for series in samples.values():
@@ -273,7 +277,7 @@ def evaluate(alerts: list[TimedAlert], timeline: Timeline, split: dict[str, str]
         if split.get(f"run-{fault.run_id}") not in subset:
             continue
         lo = bisect_right(alert_times, fault.start - timedelta(microseconds=1))
-        hi = bisect_right(alert_times, fault.end + TP_GRACE)
+        hi = bisect_right(alert_times, fault.effective_end + TP_GRACE)
         if hi > lo:
             metrics.tp += 1
             metrics.detection_delays.append((alert_times[lo] - fault.start).total_seconds())
@@ -282,11 +286,12 @@ def evaluate(alerts: list[TimedAlert], timeline: Timeline, split: dict[str, str]
             metrics.missed.append(fault.run_id)
 
     all_faults = timeline.faults
+    intervals = [(f.start, f.effective_end + TP_GRACE) for f in all_faults if f.end is not None]
     for t in alert_times:
         group = owner_group(t, all_faults)
         if split.get(group) not in subset:
             continue
-        if any(f.end is not None and f.start <= t <= f.end + TP_GRACE for f in all_faults):
+        if any(start <= t <= end for start, end in intervals):
             continue
         metrics.fp += 1
 

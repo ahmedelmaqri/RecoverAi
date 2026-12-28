@@ -121,3 +121,20 @@ def test_stopped_container_outside_any_fault_is_not_normal():
     api, db, checks, fault = _timeline()
     rows = F.build_rows(api, db, checks, [])
     assert rows and all(r["api_running_ratio"] == 1.0 for r in rows)
+
+
+def test_repair_before_onset_excludes_entire_fault_but_does_not_imply_recovery():
+    fault = F.Fault(1, "DEPENDENCY_DB_DOWN", "db_down", T0, T0 + 8 * STEP, None, True,
+                    intervention_at=T0 + STEP)
+    assert fault.effective_end == fault.end
+    assert F.label_window(T0 - F.WINDOW, T0 + 2 * STEP, [fault]) is None
+    assert F.label_window(T0, fault.end, [fault]) is None
+    assert F.label_window(fault.blocked_until, fault.blocked_until + F.WINDOW, [fault])[0] == "NORMAL"
+
+
+def test_early_recovery_alone_is_also_a_cutoff():
+    fault = F.Fault(1, "DEPENDENCY_DB_DOWN", "db_down", T0, T0 + 8 * STEP, T0 + 4 * STEP, True)
+    assert fault.effective_end == fault.recovered
+    assert F.label_window(T0 - F.WINDOW, T0 + 3 * STEP, [fault])[0] == fault.label
+    assert F.label_window(T0 - F.WINDOW, fault.recovered, [fault]) is None
+    assert fault.blocked_until == fault.end + F.SETTLE

@@ -4,10 +4,10 @@ Une ligne = une fenêtre glissante de 2 minutes qui se termine à chaque collect
 de lab-api (toutes les 15 s). Les caractéristiques décrivent lab-api, son health
 check et sa dépendance lab-db ; les z-scores robustes comparent la fenêtre aux
 30 minutes qui la précèdent. Rien ne dépend de l'étiquette : l'étiquette vient
-uniquement des horaires des pannes injectées (vérité terrain du Chaos Lab).
+des horaires du Chaos Lab et des interventions réellement exécutées sur la cible.
 
 Étiquetage d'une fenêtre se terminant à t :
-- panne P si  début(P) + 30 s ≤ t ≤ fin(P)  (la panne a eu le temps de se voir) ;
+- panne P si  début(P) + 30 s ≤ t ≤ fin(P)  et avant toute intervention sur la cible ;
 - NORMAL si la fenêtre ne touche aucune panne, ni sa phase de retour à la normale
   (jusqu'à 2 min après le rétablissement) ;
 - sinon la fenêtre est ignorée (transition ambiguë).
@@ -99,6 +99,15 @@ class Fault:
     end: Optional[datetime]
     recovered: Optional[datetime]
     completed: bool
+    intervention_at: Optional[datetime] = None
+    service_recovered_at: Optional[datetime] = None
+
+    @property
+    def effective_end(self) -> Optional[datetime]:
+        """Borne de la panne pour le rejeu, sans raccourcir la période de stabilisation."""
+        if self.end is None:
+            return None
+        return min(t for t in (self.end, self.service_recovered_at, self.recovered) if t is not None)
 
     @property
     def blocked_until(self) -> datetime:
@@ -108,6 +117,8 @@ class Fault:
         que le service s'est rétabli ensuite.
         """
         last = self.recovered or self.end
+        if self.end and last < self.end:
+            last = self.end
         return last + SETTLE if last else datetime.max.replace(tzinfo=timezone.utc)
 
 
@@ -230,7 +241,11 @@ def z_features(window: dict, api_base: list[Sample], checks_base: list[Check]) -
 
 def label_window(window_start: datetime, t: datetime, faults: list[Fault]) -> Optional[tuple[str, str, Optional[Fault]]]:
     for fault in faults:
-        if fault.completed and fault.end is not None and fault.start + ONSET <= t <= fault.end:
+        if not fault.completed or fault.end is None or not fault.start + ONSET <= t <= fault.end:
+            continue
+        # La mesure à l'instant de l'action est déjà ambiguë.
+        cutoffs = (fault.intervention_at, fault.service_recovered_at, fault.recovered)
+        if all(limit is None or t < limit for limit in cutoffs):
             return fault.label, f"run-{fault.run_id}", fault
     for fault in faults:
         if window_start < fault.blocked_until and t > fault.start:

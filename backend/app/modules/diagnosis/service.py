@@ -4,7 +4,7 @@ Après chaque collecte, chaque incident récent et non diagnostiqué est examin�
 1. on attend 30 s après la première alerte, pour que la panne soit visible dans
    la fenêtre de 2 min (même délai qu'à l'entraînement) ;
 2. le Random Forest donne une cause et un score indicatif ;
-3. cause sûre : le diagnostic est enregistré et une remédiation est proposée ;
+3. une cause sûre ou un arrêt Docker confirmé en production permet de proposer une action ;
    sinon on réessaie à la collecte suivante, jusqu'au délai maximal ;
 4. passé ce délai, le diagnostic est enregistré comme incertain et l'incident est
    confié à un humain.
@@ -43,7 +43,7 @@ from app.modules.ml import dataset
 from app.modules.ml import features as F
 from app.modules.monitoring.collector import LOG_PATTERNS
 from app.modules.monitoring.logs import safe_message
-from app.modules.remediation import catalog
+from app.modules.remediation import catalog, stops
 
 logger = logging.getLogger("recoverai.diagnosis")
 
@@ -270,14 +270,16 @@ def diagnose(
     last_try: bool,
     gateway: Optional[DockerGateway] = None,
 ) -> Optional[Diagnosis]:
-    """Enregistre le diagnostic s'il est sûr, ou si c'est le dernier essai ; sinon None."""
+    """Un arrêt Docker confirmé permet une décision même si la cause reste incertaine."""
     features = incident_features(db, incident, now)
     result = model.predict(features) if model and features else None
     certain = result is not None and not result["uncertain"] and result["cause"] != NORMAL
-    if not certain and not last_try:
+    if not certain and not last_try and not stops.observed(incident):
         return None
 
-    if model is None:
+    if not certain and stops.observed(incident):
+        message = "Arrêt confirmé par Docker. La cause reste à déterminer."
+    elif model is None:
         message = "Diagnostic indéterminé : aucun modèle entraîné n'est installé."
     elif features is None:
         message = "Diagnostic indéterminé : pas assez de mesures récentes."
@@ -294,7 +296,7 @@ def diagnose(
     # nouveau dans la transaction qui écrit le diagnostic et son événement.
     db.refresh(incident, with_for_update=True)
     deadline = _pending_deadline(db, incident, now)
-    if deadline is None or (not certain and now < deadline):
+    if deadline is None or (not certain and now < deadline and not stops.observed(incident)):
         db.rollback()
         return None
 
@@ -324,7 +326,7 @@ def diagnose_pending(
     model_loader: Callable[[], Optional[LoadedModel]] = load_model,
     now: Optional[datetime] = None,
 ) -> int:
-    """Diagnostique les incidents en attente ; `propose` est appelé pour chaque cause sûre."""
+    """Propose une action pour les causes sûres et les arrêts confirmés en production."""
     now = now or datetime.now(timezone.utc)
     pending = pending_incidents(db, now)
     if not pending:
@@ -338,7 +340,7 @@ def diagnose_pending(
         done += 1
         if incident.status == lifecycle.INVESTIGATING:
             continue  # quelqu'un s'en occupe déjà : le diagnostic l'aide, sans agir à sa place
-        if not diagnosis.uncertain:
+        if not diagnosis.uncertain or stops.observed(incident):
             propose(db, incident, diagnosis)
         if incident.status in (lifecycle.DETECTED, lifecycle.REOPENED) and not _has_active(db, incident):
             change_status(db, incident, lifecycle.INVESTIGATING, None, diagnosis.message, manual=False)

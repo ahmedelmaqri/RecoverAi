@@ -37,9 +37,9 @@ function health(row: Overview | undefined, now: number, interval: number): Node[
   return ["Opérationnel", "ok"];
 }
 
-function kind(c: Container): Node["kind"] {
+function kind(c: Container, row?: Overview): Node["kind"] {
   if (/(^|\/)(postgres|mysql|mariadb|mongo|redis|cockroachdb)(:|@|$)/i.test(c.image)) return "database";
-  return c.labels["recoverai.healthcheck.url"] ? "server" : "box";
+  return c.labels["recoverai.healthcheck.url"] || row?.latest_health_check ? "server" : "box";
 }
 
 /** Une application à la fois. Les relations Compose décrivent la configuration,
@@ -62,7 +62,7 @@ export function topology(app: ApplicationDetail, rows: Overview[], now: number, 
     const row = c.is_monitored ? metrics.get(c.id) : undefined;
     const service = c.service_name || c.name;
     const name = services.get(service)!.length > 1 ? c.name : service;
-    nodes.push({ id, name, kind: kind(c), container: c, row,
+    nodes.push({ id, name, kind: kind(c, row), container: c, row,
       status: c.is_monitored ? health(row, now, interval) : ["Non surveillé", "idle"] });
 
     const source = c.labels["recoverai.traffic-source"]?.trim();

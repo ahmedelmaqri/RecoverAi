@@ -10,6 +10,8 @@ export function Decision({ approval, onDone, showCause = true }: { approval: App
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState("");
   const { remediation: r } = approval;
+  const stop = r.logs.find(entry => entry.kind === "docker_stop")?.message;
+  const warning = r.logs.find(entry => entry.kind === "approval_warning")?.message;
 
   const decide = async (path: string, body: unknown) => {
     await run(() => post(`/approvals/${approval.id}/${path}`, body));
@@ -23,9 +25,11 @@ export function Decision({ approval, onDone, showCause = true }: { approval: App
       </p>
       <p className="muted">
         {RISK[r.risk_level]}, environnement {ENVIRONMENT[approval.environment]?.toLowerCase() ?? approval.environment}.
-        {showCause && approval.cause && ` Cause probable : ${cause(approval.cause).toLowerCase()} (score indicatif ${score(approval.cause_score ?? 0)}).`}
+        {stop && ` ${stop}`}
+        {!stop && showCause && approval.cause && ` Cause probable : ${cause(approval.cause).toLowerCase()} (score indicatif ${score(approval.cause_score ?? 0)}).`}
         {" "}Les conditions seront revérifiées juste avant l'action.
       </p>
+      {warning && <p className="notice" role="note">{warning}</p>}
       {refusing ? (
         <form onSubmit={(e) => { e.preventDefault(); void decide("reject", { comment: reason.trim() }); }}>
           <label htmlFor={`reason-${approval.id}`}>Motif du refus</label>

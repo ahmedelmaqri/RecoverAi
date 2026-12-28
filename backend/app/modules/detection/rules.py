@@ -5,12 +5,16 @@ qu'au changement d'état (conteneur qui s'arrête, dépendance qui tombe…) :
 une panne qui dure ne produit pas une alerte toutes les 15 secondes.
 """
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, Optional
 
 from app.database.models import HealthCheckResult, MetricSample
 
 CRITICAL = "critical"
 WARNING = "warning"
+REPEATED_FAILURE = "REPEATED_FAILURE"
+LOOP_WINDOW = timedelta(minutes=5)
+LOOP_LIMIT = 3
 
 
 @dataclass(frozen=True)
@@ -20,6 +24,30 @@ class RuleHit:
     message: str
     observed_value: Optional[float] = None
     evidence: dict[str, Any] = field(default_factory=dict)
+
+
+def repeated_failure(samples: list[MetricSample]) -> Optional[RuleHit]:
+    """Compter les transitions, jamais les relevés successifs d'un même arrêt."""
+    if len(samples) < 2:
+        return None
+    cutoff = samples[-1].collected_at - LOOP_WINDOW
+    exits = restarts = 0
+    for before, after in zip(samples, samples[1:]):
+        if after.collected_at < cutoff:
+            continue
+        if before.state == "running" and after.state == "exited":
+            exits += 1
+        if before.collected_at >= cutoff and before.restart_count is not None and after.restart_count is not None:
+            restarts += max(0, after.restart_count - before.restart_count)
+    # Un arrêt observé et le compteur Docker peuvent décrire la même panne.
+    count = max(exits, restarts)
+    if count < LOOP_LIMIT:
+        return None
+    return RuleHit(
+        REPEATED_FAILURE, CRITICAL,
+        f"Panne répétitive détectée ({count} arrêts ou redémarrages en 5 minutes). Intervention manuelle nécessaire.",
+        float(count), {"exits": exits, "restarts": restarts},
+    )
 
 
 def _down_dependencies(check: Optional[HealthCheckResult]) -> set[str]:

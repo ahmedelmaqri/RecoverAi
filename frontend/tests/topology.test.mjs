@@ -98,3 +98,9 @@ test("la carte conserve les mesures récentes quand la collecte passe à une min
   assert.deepEqual(current.nodes.map(n => n.status), topology(app, rows, now).nodes.map(n => n.status));
   assert.ok(topology(app, rows, now + 121_000, 60).nodes.every(n => n.status[1] === "idle"));
 });
+
+test("identifie le serveur par le contrôle HTTP découvert sans label", () => {
+  const { app, rows } = lab();
+  delete app.containers[0].labels["recoverai.healthcheck.url"];
+  assert.equal(topology(app, rows, now).nodes.find(n => n.id === "1").kind, "server");
+});

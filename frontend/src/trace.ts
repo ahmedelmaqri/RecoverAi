@@ -5,6 +5,11 @@ export interface Phase { key: string; label: string; from: number; to: number; r
 
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
 
+export function performanceAlert(incident: IncidentDetail) {
+  return incident.alerts.length && incident.alerts.every(a => a.detector === "zscore")
+    ? incident.alerts[0] : null;
+}
+
 /** Panne de laboratoire à l'origine de l'incident : même application, commencée juste avant l'alerte. */
 export function matchingRun(incident: IncidentDetail, runs: ChaosRun[], containerIds: number[]): ChaosRun | null {
   const detected = Date.parse(incident.detected_at);
@@ -34,6 +39,11 @@ export function phases(
   add("detect", "Panne non détectée", ms(run?.fault_started_at), detected);
   const requested = ms(remediation?.requested_at);
   const diagnosed = ms(diagnosis?.created_at);
+  if (!remediation && performanceAlert(incident) &&
+      !incident.events.some(e => e.to_status && e.user_name)) {
+    add("verify", "Suivi des mesures", detected, null);
+    return result;
+  }
   // Proposée par RecoverAI : la demande suit le diagnostic. Demandée par un utilisateur : quelqu'un a d'abord examiné.
   const examined = remediation?.origin === "user" && diagnosed !== null && requested !== null && diagnosed < requested;
   add("diagnose", "Recherche de la cause", detected, examined ? diagnosed : requested ?? diagnosed);
@@ -47,7 +57,12 @@ export function phases(
       add("repair", "Réparation", approved, executed ?? finished);
       if (executed !== null) add("verify", "Vérification", executed, finished);
     }
-    if (finished !== null && remediation.status !== "SERVICE_RECOVERED") add("human", "Examen par un humain", finished, null);
+    if (finished !== null && remediation.logs.some(log => log.kind === "monitor_metrics")) {
+      add("verify", "Suivi des mesures", finished, null);
+    } else if (finished !== null && remediation.status !== "SERVICE_RECOVERED") {
+      if (remediation.logs.some(log => log.kind === "external_start")) add("verify", "Contrôle de stabilité", finished, null);
+      else add("human", "Examen par un humain", finished, null);
+    }
   } else if (diagnosed !== null) {
     add("human", "Examen par un humain", diagnosed, null);
   }

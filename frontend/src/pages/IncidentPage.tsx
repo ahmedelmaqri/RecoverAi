@@ -10,7 +10,7 @@ import { RecoveryTrace } from "../components/RecoveryTrace";
 import { Empty, Loading, Problem, Section, Status } from "../components/ui";
 import { useAction, useApi, useNow, useUser } from "../hooks";
 import { cause, date, INCIDENT_STATUS, number, REMEDIATION_STATUS, RISK, score, time } from "../labels";
-import { matchingRun, phases } from "../trace";
+import { matchingRun, performanceAlert, phases } from "../trace";
 
 const MAX_SPAN = 30 * 60_000;
 const OPEN_TO_REQUEST = ["DETECTED", "INVESTIGATING", "REOPENED"];
@@ -57,7 +57,9 @@ export function IncidentPage() {
   useEffect(() => setRefresh(over ? 30000 : 3000), [over]);
 
   const containers = useMemo(() => (app.data?.containers ?? []).filter((c) => c.is_monitored), [app.data]);
-  const service = containers.find((c) => i?.alerts.some((a) => a.container_id === c.id && ["latency_ms", "ENDPOINT_UNREACHABLE", "HTTP_ERROR", "DEPENDENCY_DOWN"].includes(a.code)))
+  const measured = i && performanceAlert(i);
+  const service = containers.find(c => c.id === measured?.container_id)
+    ?? containers.find((c) => i?.alerts.some((a) => a.container_id === c.id && ["latency_ms", "ENDPOINT_UNREACHABLE", "HTTP_ERROR", "DEPENDENCY_DOWN"].includes(a.code)))
     ?? containers.find((c) => /api|web|app/.test(c.service_name ?? "")) ?? containers[0] ?? null;
   const remediation = repairs.data?.items[0] ?? null;
   const run = i ? matchingRun(i, runs.data?.items ?? [], containers.map((c) => c.id)) : null;
@@ -71,6 +73,7 @@ export function IncidentPage() {
   const reload = () => { void incident.reload(); void repairs.reload(); void approvals.reload(); void recommendations.reload(); };
   const approval = approvals.data?.items.find((a) => a.remediation.incident_id === i.id);
   const d = diagnosis.data;
+  const repeated = new Map(i.alerts.filter(a => a.code === "REPEATED_FAILURE").map(a => [a.container_id, a]));
 
   return (
     <>
@@ -83,6 +86,11 @@ export function IncidentPage() {
         <Status value={INCIDENT_STATUS[i.status]} />
       </header>
 
+      {!over && Array.from(repeated.values()).map(a => (
+        <p className="notice" role="alert" key={a.id}>
+          {a.message} Les propositions automatiques sont suspendues pour ce conteneur.
+        </p>
+      ))}
       {approval && (
         <section className="callout">
           <h2>Votre décision est attendue</h2>
@@ -96,7 +104,7 @@ export function IncidentPage() {
         </section>
       )}
 
-      <RecoveryTrace phases={steps} cause={d?.cause ?? null} service={service} containers={containers} metrics={metrics} from={from} to={to} />
+      <RecoveryTrace phases={steps} cause={measured?.code ?? d?.cause ?? null} service={service} containers={containers} metrics={metrics} from={from} to={to} />
       {end > from + MAX_SPAN && <p className="muted">La courbe montre les 30 premières minutes.</p>}
 
       <IncidentTimeline key={i.id} incident={i} />
@@ -173,7 +181,7 @@ function RepairView({ r }: { r: Remediation }) {
       <p className="muted small">
         {r.origin === "policy" ? "Proposée automatiquement" : "Demandée par un utilisateur"} le {date(r.requested_at)}. {RISK[r.risk_level]}.
       </p>
-      {r.error && <p className="problem">{r.error}</p>}
+      {r.error && <p className={r.status === "CANCELLED" ? "muted" : "problem"}>{r.error}</p>}
       {r.logs.length > 0 && <ul className="plain">{r.logs.map((l, k) => <li key={k}><time>{time(l.at)}</time><span>{l.message}</span></li>)}</ul>}
       {checks.length > 0 && (
         <div className="scroll">

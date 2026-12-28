@@ -12,11 +12,11 @@ interface Signal { label: string; unit: string; points: { t: number; v: number |
 /** La mesure qui raconte la panne : mémoire pour une fuite, processeur pour une saturation, sinon la latence. */
 function signalFor(cause: string | null, metrics: Metrics | undefined): Signal {
   const samples = (metrics?.samples ?? []).map((s) => ({ ...s, t: Date.parse(s.collected_at) }));
-  if (cause === "CPU_SATURATION")
+  if (cause === "cpu_percent" || cause === "CPU_SATURATION")
     return { label: "Processeur", unit: "%", points: samples.map((s) => ({ t: s.t, v: s.cpu_percent })) };
-  if (cause === "MEMORY_EXHAUSTION")
+  if (cause === "memory_percent" || cause === "MEMORY_EXHAUSTION")
     return { label: "Mémoire", unit: "%", points: samples.map((s) => ({ t: s.t, v: s.memory_percent })) };
-  if (cause === "APP_ERROR_5XX")
+  if (cause === "log_error_count" || cause === "APP_ERROR_5XX")
     return { label: "Erreurs dans les logs", unit: "", points: samples.map((s) => ({ t: s.t, v: s.log_error_count })) };
   return {
     label: "Temps de réponse", unit: "ms",

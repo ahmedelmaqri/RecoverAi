@@ -98,6 +98,8 @@ export const AUDIT_ACTION: Record<string, string> = {
   "remediation.approved_by_policy": "Réparation autorisée par la politique",
   "remediation.rejected": "Réparation refusée",
   "remediation.cancelled": "Réparation annulée",
+  "incident.recovered_externally": "Service rétabli sans réparation de RecoverAI",
+  "incident.performance_recovered": "Performances rétablies après réparation",
   "remediation.executed": "Action exécutée",
   "remediation.failed": "Réparation en échec",
   "remediation.stopped_container": "Conteneur arrêté",

@@ -9,7 +9,9 @@ import { Decision } from "../components/Decision";
 import { RecoveryTrace } from "../components/RecoveryTrace";
 import { Empty, Loading, Problem, Section, Status } from "../components/ui";
 import { useAction, useApi, useNow, useUser } from "../hooks";
-import { cause, date, INCIDENT_STATUS, number, REMEDIATION_STATUS, RISK, score, time } from "../labels";
+import {
+  cause, date, featureName, featureValue, INCIDENT_STATUS, number, REMEDIATION_STATUS, RISK, score, time,
+} from "../labels";
 import { matchingRun, performanceAlert, phases } from "../trace";
 
 const MAX_SPAN = 30 * 60_000;
@@ -137,11 +139,44 @@ export function IncidentPage() {
   );
 }
 
+function ModelFeatures({ features }: { features: Diagnosis["top_features"] }) {
+  if (!features?.length) return null;
+  return (
+    <div className="model-features">
+      <h3>Variables clés du modèle</h3>
+      <p className="muted small">
+        L’importance mesure le poids de chaque variable sur l’ensemble du modèle.
+        La valeur observée concerne les deux minutes du diagnostic.
+      </p>
+      <table aria-label="Variables clés du modèle">
+        <thead>
+          <tr><th>Variable</th><th className="num">Valeur observée</th><th className="num">Importance globale</th></tr>
+        </thead>
+        <tbody>
+          {features.map(({ feature, value, importance }) => (
+            <tr key={feature}>
+              <th scope="row" title={feature}>{featureName(feature)}</th>
+              <td className="num">{featureValue(feature, value)}</td>
+              <td className="num">{number(importance * 100, 2)} %</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function DiagnosisView({ d }: { d: Diagnosis }) {
   const all = d.cause && d.score !== null ? [{ cause: d.cause, score: d.score }, ...d.alternatives] : [];
   return (
     <>
-      {d.uncertain && <p className="problem">{d.message}</p>}
+      {d.uncertain && (
+        <p className="problem">
+          {d.message}
+          {d.score !== null && d.score < 0.5 && !d.message.includes("investigation manuelle") &&
+            <strong> Cause incertaine — investigation manuelle recommandée.</strong>}
+        </p>
+      )}
       {all.length > 0 && (
         <>
           <ul className="scores">
@@ -162,6 +197,7 @@ function DiagnosisView({ d }: { d: Diagnosis }) {
       {!!d.evidence.anomalies?.length && (
         <><h3>Mesures anormales</h3><ul className="bullets">{d.evidence.anomalies.map((a, k) => <li key={k}>{a.message}</li>)}</ul></>
       )}
+      <ModelFeatures features={d.top_features} />
       {!!d.evidence.logs?.length && (
         <details><summary>Extraits des logs ({d.evidence.logs.length})</summary><pre>{d.evidence.logs.join("\n")}</pre></details>
       )}

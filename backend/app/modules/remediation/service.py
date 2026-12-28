@@ -20,10 +20,12 @@ from app.core.exceptions import (
     ResourceNotFoundException,
 )
 from app.database.models import (
+    Alert,
     ApplicationStatus,
     Approval,
     Container,
     Diagnosis,
+    HealthCheckResult,
     Incident,
     IncidentEvent,
     RemediationAction,
@@ -33,10 +35,12 @@ from app.database.models import (
 from app.integrations.docker import ContainerNotFoundError, DockerGateway, DockerUnavailableError
 from app.integrations.docker.remediation import refusal_reason
 from app.modules.audit import service as audit
+from app.modules.detection.rules import REPEATED_FAILURE
 from app.modules.environments.service import policy_for
 from app.modules.incidents import lifecycle
 from app.modules.incidents.service import change_status
-from app.modules.remediation import catalog
+from app.modules.monitoring.endpoints import HEALTHCHECK_URL_LABEL
+from app.modules.remediation import catalog, stops
 from app.modules.remediation import statuses as S
 
 logger = logging.getLogger("recoverai.remediation")
@@ -45,6 +49,10 @@ Dispatcher = Callable[[int], None]
 PENDING, APPROVED, REJECTED, CANCELLED = "PENDING", "APPROVED", "REJECTED", "CANCELLED"
 RISK_ORDER = {catalog.LOW: 0, catalog.HIGH: 1}
 RISK_LABELS = {catalog.LOW: "faible", catalog.HIGH: "élevé"}
+SIGTERM_WARNING = (
+    "Arrêt potentiellement volontaire (code 143, SIGTERM). "
+    "Vérifiez qu’aucune maintenance n’est en cours avant d’approuver le démarrage."
+)
 
 
 def _now() -> datetime:
@@ -72,6 +80,9 @@ def check_preconditions(
     container: Container,
     gateway: DockerGateway,
     execution_id: Optional[int] = None,
+    *,
+    stop_alert_id: Optional[int] = None,
+    automatic: bool = False,
 ) -> list[str]:
     """Raisons qui interdisent l'action maintenant (liste vide : autorisée).
 
@@ -106,6 +117,22 @@ def check_preconditions(
     if other is not None:
         problems.append(f"la remédiation {other} est déjà en cours sur cette application")
 
+    if execution_id is not None:
+        execution = get_execution(db, execution_id)
+        stop_alert_id = stops.source_id(execution)
+        automatic = execution.origin == S.ORIGIN_POLICY
+    if automatic and stops.repeated(incident, container):
+        problems.append("panne répétitive détectée, intervention manuelle nécessaire")
+    if stop_alert_id is not None:
+        # Un nouvel arrêt peut aussi appartenir à un autre incident de la même application.
+        alert = db.scalar(select(Alert).where(
+            Alert.container_id == container.id, Alert.detector == "rule", Alert.code.in_(stops.EXIT_CODES)
+        ).order_by(Alert.detected_at.desc(), Alert.id.desc()).limit(1))
+        if (not alert or alert.id != stop_alert_id or alert.incident_id != incident.id
+                or (alert.evidence or {}).get("stopped_docker_id") != container.docker_id
+                or not application.environment.is_production or spec.code != catalog.START):
+            problems.append("la cible ou l’arrêt Docker a changé depuis la détection")
+
     try:
         live = gateway.inspect_container(container.docker_id)
     except ContainerNotFoundError:
@@ -116,7 +143,7 @@ def check_preconditions(
         reason = refusal_reason(live.labels, application.compose_project or "")
         if reason:
             problems.append(reason)
-        if live.state not in spec.allowed_states:
+        if live.state not in spec.allowed_states or (stop_alert_id is not None and live.state != "exited"):
             problems.append(f"le conteneur est « {live.state} », attendu {' ou '.join(spec.allowed_states)}")
     return problems
 
@@ -160,18 +187,35 @@ def requires_approval(incident: Incident, risk_level: str) -> bool:
     return (policy.low_risk if risk_level == catalog.LOW else policy.high_risk) != "automatic"
 
 
+def _approval_warning(incident: Incident, action_code: str, container: Container) -> Optional[str]:
+    if action_code == catalog.START and incident.application.environment.is_production:
+        alert = stops.latest_exit(incident, container)
+        if alert and alert.observed_value == 143:
+            return SIGTERM_WARNING
+        if alert and alert.observed_value in (0, None):
+            return "L’arrêt peut être volontaire. Vérifiez que ce service doit rester actif avant de le démarrer."
+    return None
+
+
 def recommend(db: Session, incident: Incident, cause: Optional[str], gateway: DockerGateway) -> list[Recommendation]:
     """Actions adaptées à la cause : possibles d'abord, puis compatibilité, réussite passée, risque."""
-    containers = list(
-        db.execute(
-            select(Container).where(
-                Container.application_id == incident.application_id, Container.state != "removed"
-            )
-        ).scalars()
-    )
+    # La cible de l'alerte Docker prime sur une classe prédite pour l'application entière.
+    exits = stops.observed(incident)
+    if exits:
+        targets = [
+            (catalog.START, a.container, 1.0, stops.message(a), a.id)
+            for a in exits if a.container.state == "exited"
+        ]
+    else:
+        containers = db.scalars(select(Container).where(
+            Container.application_id == incident.application_id, Container.state != "removed"
+        )).all()
+        targets = [
+            (code, catalog.find_role(containers, role), compatibility, reason, None)
+            for code, role, compatibility, reason in catalog.CAUSES.get(cause or "", ())
+        ]
     items = []
-    for code, role, compatibility, reason in catalog.CAUSES.get(cause or "", ()):
-        container = catalog.find_role(containers, role)
+    for code, container, compatibility, reason, alert_id in targets:
         if container is None:
             continue
         spec = catalog.ACTIONS_BY_CODE[code]
@@ -182,12 +226,12 @@ def recommend(db: Session, incident: Incident, cause: Optional[str], gateway: Do
                 spec=spec,
                 container=container,
                 compatibility=compatibility,
-                reason=reason,
+                reason=_approval_warning(incident, code, container) or reason,
                 risk_level=risk,
                 success_rate=rate,
                 past_executions=past,
-                blocked_by=check_preconditions(db, incident, spec, container, gateway),
-                requires_approval=requires_approval(incident, risk),
+                blocked_by=check_preconditions(db, incident, spec, container, gateway, stop_alert_id=alert_id),
+                requires_approval=alert_id is not None or requires_approval(incident, risk),
             )
         )
     # Une action jamais tentée compte comme neutre (0,5) : ni favorisée, ni écartée.
@@ -242,6 +286,8 @@ def request_remediation(
     gateway: DockerGateway,
     dispatch: Dispatcher,
     user: Optional[User] = None,
+    *,
+    stop_alert: Optional[Alert] = None,
 ) -> RemediationExecution:
     """Crée la demande. Selon la politique, elle part au worker ou attend un Admin."""
     spec = catalog.ACTIONS_BY_CODE.get(action_code)
@@ -257,14 +303,27 @@ def request_remediation(
     if incident.status not in (lifecycle.DETECTED, lifecycle.INVESTIGATING, lifecycle.REOPENED):
         db.rollback()
         raise ConflictException(f"L'incident est « {incident.status} » : aucune remédiation ne peut être demandée.")
-    problems = check_preconditions(db, incident, spec, container, gateway)
+    if stop_alert is not None:
+        db.refresh(container)
+        if stop_alert not in stops.pending(db, incident):
+            db.rollback()
+            raise ConflictException("Cet arrêt n’attend plus de demande.")
+    problems = check_preconditions(db, incident, spec, container, gateway, automatic=user is None,
+                                   stop_alert_id=stop_alert.id if stop_alert else None)
     if problems:
         db.rollback()
         raise PreconditionFailedException("Remédiation refusée : " + " ; ".join(problems) + ".")
 
     now = _now()
     risk = catalog.risk_for(spec, container)
-    needs_approval = requires_approval(incident, risk)
+    warning = _approval_warning(incident, action_code, container)
+    needs_approval = stop_alert is not None or warning is not None or requires_approval(incident, risk)
+    logs = []
+    if stop_alert is not None:
+        logs.append({"at": now.isoformat(), "kind": "docker_stop", "alert_id": stop_alert.id,
+                     "message": stops.message(stop_alert)})
+    if warning:
+        logs.append({"at": now.isoformat(), "kind": "approval_warning", "message": warning})
     execution = RemediationExecution(
         incident=incident,
         action=action,
@@ -276,7 +335,7 @@ def request_remediation(
         requested_at=now,
         approved_at=None if needs_approval else now,
         attempts=0,
-        logs=[],
+        logs=logs,
     )
     db.add(execution)
     db.flush()
@@ -287,9 +346,11 @@ def request_remediation(
     )
     if needs_approval:
         execution.approval = Approval(status=PENDING, created_at=now)
+        message = f"{spec.name} ({container.name}) : approbation d'un Admin demandée, risque {RISK_LABELS[risk]}."
+        if warning:
+            message += " " + warning
         change_status(
-            db, incident, lifecycle.AWAITING_APPROVAL, user,
-            f"{spec.name} ({container.name}) : approbation d'un Admin demandée, risque {RISK_LABELS[risk]}.", manual=False,
+            db, incident, lifecycle.AWAITING_APPROVAL, user, message, manual=False,
         )
     else:
         incident.events.append(
@@ -305,14 +366,68 @@ def request_remediation(
     return execution
 
 
+def _confirmed_api_exit(db: Session, incident: Incident, api: Container) -> bool:
+    """Une API déduite du nom Compose ne suffit pas pour décider d'une relance."""
+    alert = stops.latest_exit(incident, api)
+    if not alert or alert.observed_value in (None, 0) or _utc(alert.detected_at) < _now() - timedelta(minutes=3):
+        return False
+    # Un SIGTERM ne déclenche qu'une demande soumise à l'Admin en production.
+    if alert.observed_value == 143 and not incident.application.environment.is_production:
+        return False
+    return db.scalar(select(HealthCheckResult.id).where(
+        HealthCheckResult.container_id == api.id,
+        HealthCheckResult.success.is_(True),
+        HealthCheckResult.checked_at >= alert.detected_at - timedelta(minutes=2),
+        HealthCheckResult.checked_at < alert.detected_at,
+    ).limit(1)) is not None
+
+
+def propose_starts(
+    db: Session, incident: Incident, gateway: DockerGateway, dispatch: Dispatcher
+) -> Optional[RemediationExecution]:
+    """Demande une décision pour la première cible encore arrêtée et autorisée."""
+    for alert in stops.pending(db, incident):
+        try:
+            return request_remediation(db, incident, catalog.START, alert.container, gateway, dispatch,
+                                       stop_alert=alert)
+        except (ConflictException, PreconditionFailedException) as exc:
+            logger.info("Arrêt Docker %s : demande différée (%s).", alert.id, exc.message)
+    return None
+
+
+def resume_starts(db: Session, gateway: DockerGateway, dispatch: Dispatcher) -> None:
+    """Reprendre les arrêts groupés après la décision précédente ou un diagnostic déjà enregistré."""
+    stmt = (select(Incident).join(Incident.alerts).join(Alert.container)
+            .where(Incident.status == lifecycle.INVESTIGATING, Alert.code.in_(stops.EXIT_CODES),
+                   Alert.evidence["stopped_docker_id"].as_string() == Container.docker_id,
+                   Container.state == "exited", Container.is_monitored.is_(True),
+                   Container.is_remediation_allowed.is_(True))
+            .order_by(Incident.id))
+    for incident in db.scalars(stmt).unique().all():
+        propose_starts(db, incident, gateway, dispatch)
+
+
 def propose_from_diagnosis(
     db: Session, incident: Incident, diagnosis: Diagnosis, gateway: DockerGateway, dispatch: Dispatcher
 ) -> Optional[RemediationExecution]:
     """Propose la meilleure action réalisable pour une cause sûre. Une seule proposition par diagnostic."""
+    if incident.application.environment.is_production and any(
+        a.code in stops.EXIT_CODES and (a.evidence or {}).get("state") == "exited" for a in incident.alerts
+    ):
+        # Une première découverte ou une cible non autorisée ne justifie pas de démarrer un autre service.
+        return propose_starts(db, incident, gateway, dispatch)
+    if diagnosis.uncertain or any(a.code == REPEATED_FAILURE for a in incident.alerts):
+        return None
     best = next((r for r in recommend(db, incident, diagnosis.cause, gateway) if not r.blocked_by), None)
     if best is None:
         logger.info("Incident %s : aucune action réalisable pour %s.", incident.id, diagnosis.cause)
         return None
+    api = catalog.find_role(incident.application.containers, catalog.API)
+    if api is None or not (api.labels or {}).get(HEALTHCHECK_URL_LABEL):
+        if api is None or best.container.id != api.id or best.spec.code != catalog.START:
+            return None
+        if not _confirmed_api_exit(db, incident, api):
+            return None
     try:
         return request_remediation(db, incident, best.spec.code, best.container, gateway, dispatch)
     except (ConflictException, PreconditionFailedException) as exc:

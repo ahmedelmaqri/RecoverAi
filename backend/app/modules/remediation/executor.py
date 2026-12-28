@@ -16,15 +16,17 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import ConflictException
-from app.database.models import Container, MetricSample, RecoveryVerification, RemediationExecution
-from app.integrations.docker import DockerGateway
+from app.database.models import Container, HealthCheckResult, MetricSample, RecoveryVerification, RemediationExecution
+from app.integrations.docker import ContainerNotFoundError, DockerGateway, DockerUnavailableError
 from app.integrations.docker.remediation import RemediationActuator, RemediationForbiddenError
 from app.modules.audit import service as audit
+from app.modules.detection import zscore
 from app.modules.incidents import lifecycle
 from app.modules.incidents.service import change_status
 from app.modules.ml.features import BASELINE, MAD_FLOOR, robust_z
-from app.modules.monitoring.collector import HEALTHCHECK_URL_LABEL, count_log_patterns, run_health_check
-from app.modules.remediation import catalog, service
+from app.modules.monitoring.collector import count_log_patterns, run_health_check
+from app.modules.monitoring.endpoints import health_url
+from app.modules.remediation import catalog, service, stops
 from app.modules.remediation import statuses as S
 from app.modules.settings.service import read_preferences
 
@@ -68,7 +70,14 @@ class RecoveryCheck:
             ).scalars()
         )
         # Le service vu par ses utilisateurs : l'API de l'application, sinon la cible elle-même.
-        self.service: Container = catalog.find_role(containers, catalog.API) or self.target
+        api = catalog.find_role(containers, catalog.API)
+        self.service = api if api and api.is_monitored else self.target
+        self.docker_stop = stops.source_id(execution) is not None
+        self.execution_requires_http = execution.origin == S.ORIGIN_POLICY and (
+            not self.docker_stop or db.scalar(select(HealthCheckResult.id).where(
+                HealthCheckResult.container_id == self.service.id,
+            ).limit(1)) is not None
+        )
         self.baseline = self._baseline(db, _utc(execution.incident.detected_at))
         self.log_since = clock.now()
 
@@ -112,8 +121,10 @@ class RecoveryCheck:
         return {"count": counts["log_error_count"], "ok": counts["log_error_count"] == 0}
 
     def _http(self) -> dict[str, Any]:
-        url = (self.service.labels or {}).get(HEALTHCHECK_URL_LABEL)
+        url = health_url(self.service, self.gateway)
         if not url:
+            if self.execution_requires_http:
+                return {"ok": False, "error": "Sonde HTTP Docker indisponible"}
             return {"ok": None}
         check = run_health_check(self.service, url, self.http, self.clock.now())
         down = [name for name, state in (check.dependencies or {}).items() if str(state).lower() != "up"]
@@ -157,6 +168,27 @@ def verify_recovery(checker: RecoveryCheck, clock: Clock, timeout: int) -> tuple
         clock.sleep(min(settings.remediation_verify_poll_seconds, remaining))
 
 
+def _manual_review(execution: RemediationExecution, gateway: DockerGateway, check: dict) -> str | None:
+    if stops.source_id(execution) is not None and not (
+        check["http"]["ok"] or check["target"]["health"] == "healthy"
+    ):
+        return "Conteneur démarré. Aucune sonde disponible pour confirmer le service, vérification manuelle requise."
+    incident, container = execution.incident, execution.container
+    # Même après un refus, une API saine ne prouve pas la reprise des autres conteneurs.
+    for alert in stops.observed(incident):
+        other = alert.container
+        if other.id == container.id or not other.is_monitored:
+            continue
+        try:
+            live = gateway.inspect_container(other.docker_id)
+            if live.state == "running" and live.health in (None, "healthy"):
+                continue
+        except (ContainerNotFoundError, DockerUnavailableError):
+            pass
+        return f"Rétablissement de {other.name} non confirmé."
+    return None
+
+
 # --- exécution ------------------------------------------------------------------------
 
 
@@ -175,11 +207,12 @@ def _perform(
         # La transition vers REMEDIATING et chaque tentative précédente sont validées en base.
         db.expire_all()
         incident, container = execution.incident, execution.container
-        if attempt > 1:
+        from_stop = stops.source_id(execution) is not None
+        if attempt > 1 or from_stop:
             problems = service.check_preconditions(db, incident, spec, container, gateway, execution.id)
             if problems:
                 return " ; ".join(problems)
-        if service.requires_approval(incident, catalog.risk_for(spec, container)):
+        if from_stop or service.requires_approval(incident, catalog.risk_for(spec, container)):
             # ACTION_APPROVED peut aussi provenir d'une ancienne politique automatique.
             approval = execution.approval
             if (
@@ -292,12 +325,31 @@ def execute(
         service.back_to_investigation(db, incident, "Conteneur arrêté : service coupé jusqu'à une action humaine")
         return execution
 
+    db.expire_all()
+    if stops.pending(db, incident):
+        # La sonde globale peut rester en échec tant que les autres dépendances sont arrêtées.
+        execution.finished_at = clock.now()
+        message = f"{container.name} démarré. Un autre arrêt attend une décision."
+        _log(execution, clock, message)
+        service.back_to_investigation(db, incident, message)
+        return execution
+
     change_status(db, incident, lifecycle.VERIFYING_RECOVERY, None, "Vérification du rétablissement", manual=False)
     started = clock.now()
     timeout = read_preferences(db).remediation_verify_seconds
     _log(execution, clock, f"Délai de vérification : {timeout} s")
-    recovered, checks = verify_recovery(RecoveryCheck(db, execution, gateway, http, clock), clock, timeout)
+    checker = RecoveryCheck(db, execution, gateway, http, clock)
+    recovered, checks = verify_recovery(checker, clock, timeout)
     now = clock.now()
+    if recovered:
+        db.flush()  # conserver le journal avant de relire les alertes arrivées pendant les contrôles
+        db.expire_all()
+        message = _manual_review(execution, gateway, checks[-1])
+        if message:
+            execution.finished_at = now
+            _log(execution, clock, message)
+            service.back_to_investigation(db, incident, message)
+            return execution
     db.add(
         RecoveryVerification(
             execution_id=execution.id, started_at=started, finished_at=now, recovered=recovered, checks=checks
@@ -316,5 +368,12 @@ def execute(
     audit.record(
         db, "remediation.service_recovered", None, "remediation", execution.id, seconds_since_detection=round(delay, 1)
     )
-    change_status(db, incident, lifecycle.RESOLVED, None, f"Service rétabli par RecoverAI ({spec.name})", manual=False)
+    if any(a.detector == "zscore" and a.code in zscore.METRICS and (a.evidence or {}).get("docker_id")
+           for a in incident.alerts):
+        # Le contrôle de la cible ne couvre pas forcément les anomalies des autres conteneurs.
+        message = "Service rétabli. Les mesures de l’incident doivent rester normales pendant 60 secondes."
+        execution.logs = [*execution.logs, {"kind": "monitor_metrics", "at": now.isoformat(), "message": message}]
+        service.back_to_investigation(db, incident, message)
+    else:
+        change_status(db, incident, lifecycle.RESOLVED, None, f"Service rétabli par RecoverAI ({spec.name})", manual=False)
     return execution

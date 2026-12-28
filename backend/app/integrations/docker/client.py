@@ -4,6 +4,7 @@ Cette couche est en **lecture seule** : elle n'expose aucune méthode capable de
 démarrer, arrêter ou modifier un conteneur (cahier §4.3 et §5.3 : la découverte
 et la collecte ne donnent jamais le droit d'exécuter une action corrective).
 """
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from json import JSONDecodeError
@@ -36,6 +37,7 @@ class DiscoveredContainer:
     labels: dict[str, str] = field(default_factory=dict)
     exit_code: Optional[int] = None
     oom_killed: Optional[bool] = None
+    native_health_url: Optional[str] = None
 
     @property
     def compose_project(self) -> Optional[str]:
@@ -93,6 +95,35 @@ def _format_ports(raw_ports: Optional[dict[str, Any]]) -> list[str]:
     return formatted
 
 
+_LOCAL_CHECK = re.compile(
+    r"http://(?:127\.0\.0\.1|localhost)(?::([0-9]{1,5}))?"
+    r"(/(?:api/health|healthz?|actuator/health|readyz?)/?)"
+)
+
+
+def _published_health_url(config: dict, network: dict) -> Optional[str]:
+    """Réutilise une sonde HTTP Docker locale sur son port réellement publié.
+
+    Ne conserve ni n'exécute la commande Docker. Aucun hôte, paramètre ou
+    chemin arbitraire fourni par l'image ne passe dans l'URL de supervision.
+    """
+    test = (config.get("Healthcheck") or {}).get("Test") or []
+    if len(test) < 3 or test[0] != "CMD" or test[1].rsplit("/", 1)[-1] not in ("curl", "wget"):
+        return None
+    match = _LOCAL_CHECK.fullmatch(test[-1])
+    if not match:
+        return None
+    internal = match[1] or "80"
+    bindings = (network.get("Ports") or {}).get(f"{internal}/tcp") or []
+    ports = {b.get("HostPort") for b in bindings if b.get("HostIp") in ("127.0.0.1", "0.0.0.0")}
+    if len(ports) != 1:
+        return None
+    port = ports.pop()
+    if not port or not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        return None
+    return f"http://host.docker.internal:{port}{match[2]}"
+
+
 def container_from_attrs(attrs: dict[str, Any]) -> DiscoveredContainer:
     """Convertit le résultat d'un `docker inspect` en DiscoveredContainer."""
     state = attrs.get("State") or {}
@@ -109,6 +140,7 @@ def container_from_attrs(attrs: dict[str, Any]) -> DiscoveredContainer:
         labels=dict(config.get("Labels") or {}),
         exit_code=state.get("ExitCode"),
         oom_killed=state.get("OOMKilled"),
+        native_health_url=_published_health_url(config, network),
     )
 
 

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.database.models import Alert, Container, HealthCheckResult, MetricSample
 from app.modules.detection import zscore
-from app.modules.detection.rules import WARNING, evaluate_rules
+from app.modules.detection.rules import REPEATED_FAILURE, WARNING, evaluate_rules, repeated_failure
 from app.modules.incidents.service import attach_alert
 from app.modules.monitoring.collector import monitored_containers
 
@@ -70,7 +70,20 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
     previous_check = (checks[-2] if len(checks) > 1 else None) if current_check else (checks[-1] if checks else None)
 
     alerts: list[Alert] = []
-    for hit in evaluate_rules(previous, current, previous_check, current_check):
+    hits = evaluate_rules(previous, current, previous_check, current_check)
+    if previous and ((previous.state == "running" and current.state == "exited")
+                     or any(h.code == "CONTAINER_RESTARTED" for h in hits)):
+        # À la cadence la plus rapide (5 s), inclure aussi le relevé précédant la fenêtre.
+        loop = repeated_failure(samples if history >= 62 else _latest_samples(db, container.id, 62))
+        if loop:
+            hits.append(loop)
+    for hit in hits:
+        evidence = {**hit.evidence, "docker_id": container.docker_id}
+        # Ne pas proposer de démarrer les services déjà éteints à la découverte.
+        if (hit.code in ("CONTAINER_STOPPED", "CONTAINER_EXITED_NONZERO")
+                and previous and previous.state == "running" and current.state == "exited"
+                and container.is_remediation_allowed and container.application.environment.is_production):
+            evidence["stopped_docker_id"] = container.docker_id
         alerts.append(
             Alert(
                 container_id=container.id,
@@ -81,7 +94,7 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
                 message=f"{container.name} : {hit.message}"[:300],
                 observed_value=hit.observed_value,
                 low_confidence=False,
-                evidence=hit.evidence or None,
+                evidence=evidence or None,
             )
         )
 
@@ -114,10 +127,12 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
                 baseline_state=z.baseline_state,
                 low_confidence=z.baseline_state == zscore.LEARNING,
                 evidence={
+                    "docker_id": container.docker_id,
                     "k": settings.zscore_k,
                     "m": settings.zscore_m,
                     "window": z.window,
                     "baseline_median": z.median,
+                    "baseline_mad": z.mad,
                     "baseline_size": z.baseline_size,
                 },
             )
@@ -133,7 +148,10 @@ def detect_once(db: Session, containers: Optional[list[Container]] = None) -> De
         for alert in detect_container(db, container):
             db.add(alert)
             db.flush()
-            incidents.add(attach_alert(db, alert, container.application_id).id)
+            incident = attach_alert(db, alert, container.application_id)
+            if alert.code == REPEATED_FAILURE:
+                incident.title = alert.message[:200]
+            incidents.add(incident.id)
             summary.alerts += 1
     db.commit()
     summary.incidents = len(incidents)

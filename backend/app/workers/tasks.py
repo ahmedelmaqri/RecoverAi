@@ -15,15 +15,23 @@ logger = logging.getLogger("recoverai.workers")
 def _diagnose(db, gateway) -> int:
     """Diagnostic puis proposition de remédiation. Un échec ici n'arrête jamais la collecte."""
     from app.modules.diagnosis.service import diagnose_pending
+    from app.modules.remediation.recovery import reconcile
     from app.modules.remediation.router import dispatch_to_remediation_worker
-    from app.modules.remediation.service import expire_stale, propose_from_diagnosis
+    from app.modules.remediation.service import expire_stale, propose_from_diagnosis, resume_starts
 
     def propose(session, incident, diagnosis):
         return propose_from_diagnosis(session, incident, diagnosis, gateway, dispatch_to_remediation_worker)
 
     try:
+        reconcile(db, gateway)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Impossible de vérifier les reprises de service.")
+    try:
         expire_stale(db)
-        return diagnose_pending(db, propose, gateway)
+        count = diagnose_pending(db, propose, gateway)
+        resume_starts(db, gateway, dispatch_to_remediation_worker)
+        return count
     except Exception:  # noqa: BLE001
         db.rollback()
         logger.exception("Diagnostic impossible pour cette collecte.")

@@ -170,7 +170,7 @@ export interface Remediation {
   container_name: string; status: string; risk_level: string; origin: "user" | "policy";
   requested_at: string; approved_at: string | null; started_at: string | null; executed_at: string | null;
   recovered_at: string | null; finished_at: string | null; seconds_since_detection: number | null; attempts: number;
-  logs: { at: string; message: string }[]; error: string | null; approval_id: number | null;
+  logs: { at: string; message: string; kind?: string }[]; error: string | null; approval_id: number | null;
   verification: { recovered: boolean; checks: VerificationCheck[] } | null;
 }
 export interface Approval {

@@ -2,8 +2,7 @@
 
 Seuls les conteneurs surveillés (is_monitored) d'applications validées sont
 collectés. Pour chacun : état Docker, stats CPU / mémoire, compteurs de motifs
-dans les logs et, si le label `recoverai.healthcheck.url` est présent, un health
-check HTTP (code, latence, dépendances déclarées).
+dans les logs et, si disponible, un contrôle HTTP déclaré ou découvert dans Docker.
 
 Une source en échec est enregistrée explicitement (status partial / error et
 message) ; la valeur manquante reste NULL, jamais 0.
@@ -29,10 +28,10 @@ from app.database.models import (
     MetricSample,
 )
 from app.integrations.docker import ContainerNotFoundError, DockerGateway, DockerUnavailableError
+from app.modules.monitoring.endpoints import health_url
 
 logger = logging.getLogger("recoverai.monitoring")
 
-HEALTHCHECK_URL_LABEL = "recoverai.healthcheck.url"
 REMOVED_STATE = "removed"
 
 LOG_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -165,7 +164,11 @@ def collect_container(
 
     # 4. Health check HTTP (indépendant de Docker).
     health_result = None
-    url = (container.labels or {}).get(HEALTHCHECK_URL_LABEL)
+    try:
+        url = health_url(container, gateway, inspected=info)
+    except (ContainerNotFoundError, DockerUnavailableError) as exc:
+        errors.append(f"health check: {exc}")
+        url = None
     if url:
         health_result = run_health_check(container, url, http, now)
 

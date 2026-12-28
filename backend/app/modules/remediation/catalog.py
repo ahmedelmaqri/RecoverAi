@@ -19,7 +19,7 @@ from app.modules.chaos.catalog import (
     DEPENDENCY_DB_DOWN,
     MEMORY_EXHAUSTION,
 )
-from app.modules.monitoring.collector import HEALTHCHECK_URL_LABEL
+from app.modules.monitoring.endpoints import api_container
 
 LOW, HIGH = "low", "high"
 
@@ -136,10 +136,10 @@ def risk_for(spec: ActionSpec, container: Container) -> str:
 
 
 def find_role(containers: list[Container], role: str) -> Optional[Container]:
-    """API : conteneur qui déclare un health check HTTP. Base : conteneur dont l'image est une base."""
+    """Même sélection pour le diagnostic, la recommandation et la vérification."""
+    if role == API:
+        return api_container(containers)
     for container in sorted(containers, key=lambda c: c.id):
         if role == DATABASE and is_database(container):
-            return container
-        if role == API and (container.labels or {}).get(HEALTHCHECK_URL_LABEL):
             return container
     return None

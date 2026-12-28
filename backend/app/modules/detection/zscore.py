@@ -38,6 +38,7 @@ class ZHit:
     baseline_state: str
     baseline_size: int
     median: float
+    mad: float
     window: list[float]
 
 
@@ -55,6 +56,7 @@ class WindowScores:
     z: list[float]
     recent: list[float]
     median: float
+    mad: float
     baseline_size: int
 
 
@@ -70,7 +72,7 @@ def window_scores(
     if state == COLLECTING or len(baseline) < MIN_BASELINE_SAMPLES:
         return None
     median, mad = robust_stats(baseline, METRICS[metric])
-    return WindowScores(state, [z_from_stats(v, median, mad) for v in recent], recent, round(median, 4), len(baseline))
+    return WindowScores(state, [z_from_stats(v, median, mad) for v in recent], recent, median, mad, len(baseline))
 
 
 def fires(z: list[float], k: float) -> bool:
@@ -90,4 +92,5 @@ def evaluate_series(
     scores = window_scores(metric, values, m, min_samples, ready_samples)
     if scores is None or not fires(scores.z, k):
         return None
-    return ZHit(metric, scores.recent[-1], scores.z[-1], scores.state, scores.baseline_size, scores.median, scores.recent[1:])
+    return ZHit(metric, scores.recent[-1], scores.z[-1], scores.state, scores.baseline_size,
+                scores.median, scores.mad, scores.recent[1:])

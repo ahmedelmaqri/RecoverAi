@@ -5,13 +5,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.models import Diagnosis, HealthCheckResult, Incident, IncidentEvent, MetricSample, RemediationExecution
+from app.database.models import (
+    Alert, Diagnosis, Environment, HealthCheckResult, Incident, IncidentEvent, MetricSample, RemediationExecution,
+)
 from app.modules.diagnosis import service as D
 from app.modules.incidents import lifecycle as L
 from app.modules.ml import features as F
 from app.modules.remediation import statuses as S
 from app.modules.remediation.service import propose_from_diagnosis
-from tests.remediation.conftest import DB_ID, HEALTH, docker, make_lab, sent  # noqa: F401 - fixtures
+from tests.remediation.conftest import DB_ID, HEALTH, api, docker, make_lab, sent  # noqa: F401 - fixtures
 
 
 def model(cause="DEPENDENCY_DB_DOWN", score=0.9):
@@ -179,3 +181,68 @@ def test_missing_or_corrupt_model_file(tmp_path, monkeypatch):
     bad.write_bytes(b"pas un modele")
     monkeypatch.setattr(get_settings(), "diagnosis_model_path", str(bad))
     assert D.load_model() is None
+
+
+def backend_exit(lab, docker, exit_code, production=False):
+    if production:
+        lab.application.environment = lab.db.scalar(select(Environment).filter_by(is_production=True))
+    lab.api.labels = {}
+    lab.api.service_name = "backend"
+    docker.states[lab.api.docker_id] = "exited"
+    docker.states[DB_ID] = "running"
+    incident = lab.incident(ago=40)
+    lab.db.add(Alert(container_id=lab.api.id, incident_id=incident.id, detected_at=incident.detected_at,
+                     detector="rule", code="CONTAINER_EXITED_NONZERO" if exit_code else "CONTAINER_STOPPED",
+                     severity="critical", message="Arrêt", observed_value=exit_code))
+    lab.db.commit()
+    return incident
+
+
+@pytest.mark.parametrize("exit_code,expected", [(0, False), (143, False), (137, True)])
+def test_inferred_backend_only_restarts_after_observed_failure(lab, docker, sent, exit_code, expected):
+    backend_exit(lab, docker, exit_code)
+    assert diagnose(lab, docker, sent, model("CONTAINER_CRASH")[0]) == 1
+    assert bool(sent) is expected
+    if expected:
+        action = lab.db.scalars(select(RemediationExecution)).one()
+        assert action.container_id == lab.api.id and action.action.code == "start_container"
+    else:
+        assert not lab.db.scalar(select(RemediationExecution))
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_production_sigterm_requires_one_admin_decision(lab, docker, sent, api, admin_headers, decision):
+    incident = backend_exit(lab, docker, 143, production=True)
+    loaded = model("CONTAINER_CRASH")[0]
+    assert diagnose(lab, docker, sent, loaded) == 1
+    assert incident.status == L.AWAITING_APPROVAL
+    assert diagnose(lab, docker, sent, loaded) == 0
+    action = lab.db.scalars(select(RemediationExecution)).one()
+    assert action.status == S.ACTION_REQUESTED and action.origin == S.ORIGIN_POLICY
+    assert action.container_id == lab.api.id and action.action.code == "start_container"
+    assert action.approval.status == "PENDING" and not sent and not docker.calls
+    assert any("SIGTERM" in (e.comment or "") for e in incident.events if e.to_status == L.AWAITING_APPROVAL)
+    response = await api.get("/api/v1/approvals?status=PENDING", headers=admin_headers)
+    pending, = response.json()["items"]
+    warning, = pending["remediation"]["logs"]
+    assert warning["kind"] == "approval_warning" and "143" in warning["message"] and "volontaire" in warning["message"]
+    url = f"/api/v1/approvals/{pending['id']}/{decision}"
+    result = await api.post(url, headers=admin_headers, json={"comment": "Vérification maintenance"})
+    assert result.status_code == 200
+    assert sent == ([action.id] if decision == "approve" else [])
+    assert (await api.post(url, headers=admin_headers, json={"comment": "Doublon"})).status_code == 409
+
+
+@pytest.mark.parametrize("case", ["clean", "no_health", "stale", "no_permission"])
+def test_production_inferred_backend_keeps_preconditions(lab, docker, sent, case):
+    incident = backend_exit(lab, docker, 0 if case == "clean" else 143, production=True)
+    if case == "no_health":
+        lab.db.query(HealthCheckResult).delete()
+    elif case == "stale":
+        incident.alerts[0].detected_at -= timedelta(minutes=4)
+    elif case == "no_permission":
+        lab.api.is_remediation_allowed = False
+    lab.db.commit()
+    assert diagnose(lab, docker, sent, model("CONTAINER_CRASH")[0]) == 1
+    assert incident.status == L.INVESTIGATING
+    assert not lab.db.scalar(select(RemediationExecution)) and not sent

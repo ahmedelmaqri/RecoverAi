@@ -219,6 +219,8 @@ function Details({ focus, nodes, edges, select, now, interval }: GraphProps) {
           {check && <p>HTTP · {fresh(check.checked_at, now, interval)
             ? <b>{check.status_code ?? "Injoignable"}{check.latency_ms != null && " · " + number(check.latency_ms, 0) + " ms"}</b>
             : "Contrôle ancien"}</p>}
+          {check && fresh(check.checked_at, now, interval) && !c.labels["recoverai.healthcheck.url"] &&
+            <p className="muted small">Sonde HTTP détectée via Docker</p>}
         </div>}
         <div><h3>Connexions</h3>
           {!links.length && <p className="muted">Aucune liaison identifiée.</p>}

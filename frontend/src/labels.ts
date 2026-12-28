@@ -143,3 +143,47 @@ export const number = (value: number | null | undefined, digits = 1) =>
 // Virgule fixe, pour comparer des scores en colonne.
 export const score = (value: number) =>
   value.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+// Mesures de la fenêtre du diagnostic, dans les unités de ml/features.py.
+const MODEL_FEATURES: Record<string, string> = {
+  api_running_ratio: "API en marche",
+  api_cpu_mean: "CPU moyen de l’API",
+  api_cpu_max: "Pic CPU de l’API",
+  api_mem_pct_mean: "Mémoire moyenne de l’API",
+  api_mem_pct_max: "Pic mémoire de l’API",
+  api_mem_slope_pct_per_min: "Évolution de la mémoire",
+  api_stats_missing_ratio: "Statistiques CPU manquantes",
+  api_restart_delta: "Redémarrages de l’API",
+  api_exit_nonzero: "Sortie en erreur de l’API",
+  api_oom_killed: "Arrêt par manque de mémoire",
+  api_log_error: "Erreurs dans les logs",
+  api_log_exception: "Exceptions dans les logs",
+  api_log_connection_refused: "Connexions refusées",
+  api_log_timeout: "Délais dépassés",
+  api_collect_error_ratio: "Collectes incomplètes",
+  hc_fail_ratio: "Contrôles de santé en échec",
+  hc_unreachable_ratio: "Sondes sans réponse HTTP",
+  hc_dependency_down_ratio: "Dépendance indisponible",
+  hc_latency_mean: "Latence moyenne",
+  hc_latency_max: "Latence maximale",
+  db_running_ratio: "Base de données en marche",
+  db_cpu_mean: "CPU moyen de la base",
+  db_mem_pct_mean: "Mémoire moyenne de la base",
+  db_exit_nonzero: "Sortie en erreur de la base",
+  z_api_cpu: "Z-score du CPU",
+  z_api_mem: "Z-score de la mémoire",
+  z_api_log_error: "Z-score des erreurs",
+  z_hc_latency: "Z-score de la latence",
+};
+
+export const featureName = (key: string) => MODEL_FEATURES[key] ?? key;
+
+export function featureValue(key: string, value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "Non mesuré";
+  if (key.endsWith("_ratio")) return number(value * 100, 2) + " %";
+  if (key.endsWith("_exit_nonzero") || key === "api_oom_killed") return value ? "Oui" : "Non";
+  if (key === "api_mem_slope_pct_per_min") return number(value, 2) + " pt/min";
+  if (key.startsWith("hc_latency_")) return number(value, 2) + " ms";
+  if (/^(api|db)_(cpu|mem_pct)_(mean|max)$/.test(key)) return number(value, 2) + " %";
+  return number(value, 3);
+}

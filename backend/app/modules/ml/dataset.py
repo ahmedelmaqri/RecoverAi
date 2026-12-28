@@ -20,14 +20,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.database import SessionLocal
-from app.database.models import Application, AuditLog, ChaosRun, Container, HealthCheckResult, MetricSample
+from app.database.models import (
+    Application, AuditLog, ChaosRun, Container, HealthCheckResult, MetricSample,
+    RemediationAction, RemediationExecution,
+)
 from app.modules.chaos import catalog
 from app.modules.ml import features as F
+from app.modules.remediation import catalog as actions
 
 MIN_FAULTS_PER_CLASS = 15
 MIN_NORMAL_HOURS = 6.0
@@ -71,7 +75,33 @@ def _usable(run: ChaosRun) -> bool:
     return run.status == "completed" and not (run.parameters or {}).get("wait_remediation")
 
 
-def _fault(run: ChaosRun) -> Optional[F.Fault]:
+def _interventions(db: Session, application_id: int) -> dict[int, tuple[datetime, Optional[datetime]]]:
+    """Première modification réelle de la cible pendant chaque injection.
+
+    Une demande, une approbation ou une sonde ne change pas le conteneur.
+    Dès l'exécution, la panne injectée n'est plus garantie, même si la
+    vérification de la réparation échoue ensuite.
+    """
+    executed = RemediationExecution.executed_at
+    query = (
+        select(ChaosRun.id, func.min(executed), func.min(RemediationExecution.recovered_at))
+        .select_from(ChaosRun)
+        .join(ChaosRun.container)
+        .join(RemediationExecution, RemediationExecution.container_id == ChaosRun.container_id)
+        .join(RemediationExecution.action)
+        .where(
+            Container.application_id == application_id,
+            executed.between(ChaosRun.fault_started_at, ChaosRun.fault_ended_at),
+            RemediationAction.code.in_((actions.START, actions.RESTART, actions.STOP)),
+        )
+        .group_by(ChaosRun.id)
+    )
+    return {run_id: (_utc(t), _utc(recovered)) for run_id, t, recovered in db.execute(query)}
+
+
+def _fault(
+    run: ChaosRun, intervention_at: Optional[datetime] = None, service_recovered_at: Optional[datetime] = None,
+) -> Optional[F.Fault]:
     if run.fault_started_at is None:
         return None
     return F.Fault(
@@ -81,7 +111,8 @@ def _fault(run: ChaosRun) -> Optional[F.Fault]:
         start=_utc(run.fault_started_at),
         end=_utc(run.fault_ended_at),
         recovered=_utc(run.recovered_at),
-        # Panne réparée par RecoverAI en cours de route : fenêtres mélangées, exclues de l'apprentissage.
+        intervention_at=intervention_at,
+        service_recovered_at=service_recovered_at,
         completed=_usable(run),
     )
 
@@ -121,7 +152,13 @@ def load_lab(
         return [_sample(r) for r in rows]
 
     checks = [] if preview else db.scalars(select(HealthCheckResult).where(HealthCheckResult.container_id == api.id))
-    faults = [f for f in (_fault(r) for r in runs) if f is not None]
+    interventions = _interventions(db, labs[0])
+    faults = []
+    for run in runs:
+        action_at, recovery_at = interventions.get(run.id, (None, None))
+        fault = _fault(run, action_at, recovery_at)
+        if fault is not None:
+            faults.append(fault)
     return samples(api), samples(lab_db), [_check(c) for c in checks], faults, runs
 
 
@@ -142,7 +179,10 @@ SAMPLE_COLUMNS = [
     "log_connection_refused_count", "log_timeout_count",
 ]
 CHECK_COLUMNS = ["t", "url", "success", "status_code", "latency_ms", "dependencies", "error"]
-FAULT_COLUMNS = ["run_id", "label", "scenario_code", "start", "end", "recovered", "completed", "seed", "campaign"]
+FAULT_COLUMNS = [
+    "run_id", "label", "scenario_code", "start", "end", "recovered", "completed", "seed", "campaign",
+    "intervention_at", "service_recovered_at",
+]
 
 
 def _write_csv(path: Path, columns: list[str], rows) -> None:
@@ -162,8 +202,9 @@ def _iso(value: Optional[datetime]) -> Optional[str]:
     return _utc(value).isoformat() if value else None
 
 
-def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
+def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun], faults: list[F.Fault]) -> None:
     """Série brute de lab-api / lab-db et pannes, pour rejouer les détecteurs hors ligne."""
+    by_run = {f.run_id: f for f in faults}
     application_id = runs[0].container.application_id
     containers = {
         c.id: c.service_name
@@ -202,6 +243,8 @@ def export_raw(db: Session, csv_path: Path, runs: list[ChaosRun]) -> None:
         (
             {"run_id": r.id, "label": r.label, "scenario_code": r.scenario.code, "start": _iso(r.fault_started_at),
              "end": _iso(r.fault_ended_at), "recovered": _iso(r.recovered_at),
+             "intervention_at": _iso(by_run[r.id].intervention_at),
+             "service_recovered_at": _iso(by_run[r.id].service_recovered_at),
              "completed": _usable(r), "seed": r.seed, "campaign": r.campaign}
             for r in runs
             if r.fault_started_at is not None
@@ -261,7 +304,7 @@ def export(db: Session, out: Path) -> dict:
         writer = csv.DictWriter(handle, fieldnames=F.COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    export_raw(db, out, runs)
+    export_raw(db, out, runs, faults)
     settings = get_settings()
     history = collection_history(db)
     meta = {

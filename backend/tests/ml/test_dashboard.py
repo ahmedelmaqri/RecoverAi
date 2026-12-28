@@ -6,12 +6,14 @@ from datetime import datetime, timedelta, timezone
 from io import StringIO
 
 import joblib
+import pytest
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.database.models import AuditLog, MetricSample
+from app.database.models import AuditLog, Incident, MetricSample, RemediationExecution
+from app.database.seeds import seed_remediation_actions
 from app.modules.chaos import catalog, service
-from app.modules.ml import dataset, features as F
+from app.modules.ml import dataset, detection_eval, features as F
 from app.modules.ml.diagnosis import train_random_forest
 from tests.chaos.test_chaos import lab  # noqa: F401
 
@@ -108,3 +110,64 @@ async def test_summary_matches_export_without_leaking_other_services(client, adm
     assert entry.details["rows"] == len(rows) and entry.user_id is not None
     assert entry.details["filename"] in result.headers["content-disposition"]
     assert summary["min_faults_per_class"] == dataset.MIN_FAULTS_PER_CLASS
+
+
+@pytest.mark.parametrize("action", ["start_container", "restart_container"])
+async def test_intervention_cuts_labels_in_preview_csv_and_replay(
+    client, admin_headers, db_session, lab, tmp_path, action,
+):
+    db = db_session
+    samples(db, lab["api"])
+    samples(db, lab["db"])
+    run = service.create_run(db, "db_down", seed=3)
+    start = T0 + timedelta(minutes=2)
+    run.status = "completed"
+    run.fault_started_at = start
+    run.fault_ended_at = start + timedelta(seconds=150)
+    run.recovered_at = start + timedelta(seconds=160)
+    incident = Incident(application_id=lab["db"].application_id, title="Base indisponible",
+                        status="RESOLVED", severity="critical", detected_at=start, last_alert_at=start)
+    db.add(incident)
+    actions = seed_remediation_actions(db)
+
+    def intervention(container, code, offset):
+        t = start + timedelta(seconds=offset) if offset is not None else None
+        db.add(RemediationExecution(
+            incident=incident, container=lab[container], action=actions[code], origin="policy",
+            status="SERVICE_RECOVERED" if t else "CANCELLED", risk_level="low",
+            requested_at=t or start, executed_at=t, recovered_at=t + timedelta(seconds=20) if t else None,
+        ))
+
+    intervention("db", action, -60)
+    intervention("api", action, 10)
+    intervention("db", "run_health_check", 15)
+    intervention("db", action, None)
+    intervention("db", action, 90)
+    intervention("db", action, 60)
+    db.commit()
+    preview = (await client.get(URL + "/dataset", headers=admin_headers)).json()
+    download = await client.get(URL + "/dataset.csv", headers=admin_headers)
+    rows = list(csv.DictReader(StringIO(download.text)))
+    assert preview["rows"] == len(rows)
+    assert preview["rows_per_label"][run.label] == 2
+    assert preview["faults_per_label"][run.label] == 1
+    assert [datetime.fromisoformat(r["window_end"]) - start for r in rows if r["run_id"]] == [
+        timedelta(seconds=30), timedelta(seconds=45)
+    ]
+    # À partir de l'intervention, aucune fenêtre de transition ne devient normale.
+    assert not any(start + timedelta(seconds=60) <= datetime.fromisoformat(r["window_end"])
+                   < start + timedelta(seconds=160) + F.SETTLE + F.WINDOW for r in rows)
+    path = tmp_path / "export.csv"
+    dataset.export(db, path)
+    assert list(csv.DictReader(StringIO(path.read_text()))) == rows
+    timeline = detection_eval.load_timeline(
+        *(dataset.sibling(path, f".{kind}.csv") for kind in ("samples", "checks", "faults")), 15
+    )
+    fault, = timeline.faults
+    assert fault.end == start + timedelta(seconds=150)
+    assert fault.intervention_at == start + timedelta(seconds=60)
+    assert fault.blocked_until == start + timedelta(seconds=160) + F.SETTLE
+    assert fault.effective_end == start + timedelta(seconds=80)
+    late = detection_eval.TimedAlert(start + timedelta(seconds=145), "lab-db", "CONTAINER_STOPPED")
+    metrics = detection_eval.evaluate([late], timeline, {f"run-{run.id}": "test"}, {"test"})
+    assert (metrics.tp, metrics.fn, metrics.fp) == (0, 1, 1)

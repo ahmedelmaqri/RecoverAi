@@ -431,3 +431,15 @@ figcaption time { font-size: .82rem; color: var(--soft); margin-left: auto; }
 .empty-panel .tile-icon { margin: 0 auto 1.2rem; }
 .empty-panel h2 { color: var(--ink); }
 .empty-panel p { max-width: 49ch; margin: .5rem auto 0; }
+
+/* Diagnostic : séparer les observations de l’incident et le poids global dans la forêt. */
+.model-features { margin: 1.2rem 0 .6rem; border-top: 1px solid var(--line); container-type: inline-size; }
+.model-features table { margin-top: .75rem; table-layout: fixed; font-size: .9rem; }
+.model-features :is(th, td) { padding: .55rem .25rem; vertical-align: middle; overflow-wrap: anywhere; }
+.model-features th:first-child { width: 44%; padding-left: 0; }
+.model-features th[scope] { font-weight: 500; color: var(--ink); }
+.model-features td:last-child { color: var(--act); font-weight: 600; }
+@container (max-width: 340px) {
+  .model-features th:first-child { width: 39%; }
+  .model-features :is(th, td) { font-size: .8rem; }
+}

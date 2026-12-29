@@ -12,6 +12,8 @@ const steps: Record<string, [string, IconName, Tone]> = {
   REMEDIATING: ["Réparation lancée", "wrench", "busy"],
   VERIFYING_RECOVERY: ["Vérification du rétablissement", "pulse", "busy"],
   RESOLVED: ["Incident résolu", "check", "ok"],
+  OBSOLETE: ["Incident obsolète", "lock", "idle"],
+  MAINTENANCE: ["Maintenance", "wrench", "warn"],
   CLOSED: ["Incident fermé", "lock", "idle"],
   REOPENED: ["Incident rouvert", "refresh", "bad"],
   diagnosis: ["Diagnostic", "pulse", "busy"],

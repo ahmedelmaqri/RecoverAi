@@ -28,16 +28,16 @@ DbSession = Annotated[Session, Depends(get_db)]
 MemberUser = Annotated[User, Depends(require_operator_or_admin)]
 
 
-def _latest(db: Session, model, container_id: int, column):
+def _latest(db: Session, model, container: Container, column):
     return db.execute(
-        select(model).where(model.container_id == container_id).order_by(column.desc()).limit(1)
+        select(model).where(model.current_for(container)).order_by(column.desc()).limit(1)
     ).scalar_one_or_none()
 
 
-def _baseline_state(db: Session, container_id: int) -> str:
+def _baseline_state(db: Session, container: Container) -> str:
     settings = get_settings()
     count = db.execute(
-        select(func.count()).select_from(MetricSample).where(MetricSample.container_id == container_id)
+        select(func.count()).select_from(MetricSample).where(MetricSample.current_for(container))
     ).scalar_one()
     # Les m dernières mesures sont celles qu'on teste, pas la référence.
     size = max(0, count - settings.zscore_m)
@@ -59,16 +59,17 @@ def overview(_: MemberUser, db: DbSession) -> list[ContainerOverview]:
         open_ids.setdefault(container_id, []).append(incident_id)
     result = []
     for container in monitored_containers(db):
-        sample = _latest(db, MetricSample, container.id, MetricSample.collected_at)
-        check = _latest(db, HealthCheckResult, container.id, HealthCheckResult.checked_at)
+        sample = _latest(db, MetricSample, container, MetricSample.collected_at)
+        check = _latest(db, HealthCheckResult, container, HealthCheckResult.checked_at)
         result.append(
             ContainerOverview(
                 container_id=container.id,
+                maintenance=container.maintenance,
                 name=container.name,
                 application=container.application.name,
                 application_id=container.application_id,
                 open_incident_ids=open_ids.get(container.id, []),
-                baseline_state=_baseline_state(db, container.id),
+                baseline_state=_baseline_state(db, container),
                 latest_sample=MetricSampleResponse.model_validate(sample) if sample else None,
                 latest_health_check=HealthCheckResponse.model_validate(check) if check else None,
             )

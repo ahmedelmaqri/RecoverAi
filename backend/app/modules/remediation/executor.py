@@ -75,7 +75,7 @@ class RecoveryCheck:
         self.docker_stop = stops.source_id(execution) is not None
         self.execution_requires_http = execution.origin == S.ORIGIN_POLICY and (
             not self.docker_stop or db.scalar(select(HealthCheckResult.id).where(
-                HealthCheckResult.container_id == self.service.id,
+                HealthCheckResult.current_for(self.service),
             ).limit(1)) is not None
         )
         self.baseline = self._baseline(db, _utc(execution.incident.detected_at))
@@ -86,7 +86,7 @@ class RecoveryCheck:
         end = before - timedelta(minutes=2)
         rows = db.execute(
             select(MetricSample).where(
-                MetricSample.container_id == self.service.id,
+                MetricSample.current_for(self.service),
                 MetricSample.collected_at >= end - BASELINE,
                 MetricSample.collected_at < end,
             )

@@ -47,14 +47,14 @@ def pending(db: Session, incident: Incident) -> list[Alert]:
         return []
     # Une reprise manuelle ou une réouverture ne doit pas rejouer les anciennes alertes.
     if any(e.to_status == lifecycle.INVESTIGATING and e.user_id is not None
-           and e.from_status != lifecycle.AWAITING_APPROVAL for e in incident.events):
+           and e.from_status not in (lifecycle.AWAITING_APPROVAL, lifecycle.MAINTENANCE) for e in incident.events):
         return []
     previous = db.execute(select(RemediationExecution.container_id, RemediationExecution.requested_at)
                           .where(RemediationExecution.incident_id == incident.id)).all()
     candidates = []
     for alert in exits:
         c = alert.container
-        if c.state != "exited" or not c.is_monitored or not c.is_remediation_allowed or repeated(incident, c):
+        if c.maintenance or c.state != "exited" or not c.is_monitored or not c.is_remediation_allowed or repeated(incident, c):
             continue
         if any(cid == c.id and _utc(at) >= _utc(alert.detected_at) for cid, at in previous):
             continue

@@ -10,8 +10,6 @@ export const INCIDENT_STATUS: Record<string, [string, Tone]> = {
   VERIFYING_RECOVERY: ["Vérification en cours", "busy"],
   RESOLVED: ["Résolu", "ok"],
   CLOSED: ["Fermé", "idle"],
-  OBSOLETE: ["Obsolète", "idle"],
-  MAINTENANCE: ["Maintenance", "warn"],
   REOPENED: ["Rouvert", "bad"],
 };
 
@@ -87,9 +85,6 @@ export const AUDIT_ACTION: Record<string, string> = {
   "auth.login": "Connexion",
   "auth.login_failed": "Connexion refusée",
   "application.decided": "Décision sur une application",
-  "container.maintenance": "Maintenance du conteneur",
-  "incident.maintenance": "Maintenance de l’incident",
-  "incident.obsolete": "Incident archivé après remplacement",
   "container.permissions_changed": "Autorisations d'un conteneur modifiées",
   "environment.updated": "Environnement modifié",
   "settings.updated": "Paramètres modifiés",
@@ -104,7 +99,6 @@ export const AUDIT_ACTION: Record<string, string> = {
   "remediation.rejected": "Réparation refusée",
   "remediation.cancelled": "Réparation annulée",
   "incident.recovered_externally": "Service rétabli sans réparation de RecoverAI",
-  "incident.recovered_after_failure": "Service rétabli après une vérification en échec",
   "incident.performance_recovered": "Performances rétablies après réparation",
   "remediation.executed": "Action exécutée",
   "remediation.failed": "Réparation en échec",

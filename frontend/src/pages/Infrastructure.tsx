@@ -6,7 +6,6 @@ import { EmptyPanel, Loading, PageHead, Pager, Problem, Status } from "../compon
 import { useAction, useApi, useNow, useUser } from "../hooks";
 import { CONTAINER_STATE, ENVIRONMENT, date, number, time } from "../labels";
 import { HEIGHT, WIDTH, fresh, layout, topology, type Edge, type Node, type Point } from "../topology";
-import { readSelection, saveSelection } from "../mapSelection";
 import "./infrastructure.css";
 
 const evidence = {
@@ -16,43 +15,33 @@ const evidence = {
 const kinds = { pulse: "Source de trafic", database: "Base de données", server: "Service HTTP", box: "Conteneur" };
 
 export function Infrastructure({ interval = 15 }: { interval?: number }) {
-  const userId = useUser().id;
-  const [selection, select] = useState(() => readSelection(userId));
-  const { offset, appId, nodeId } = selection;
-  useEffect(() => saveSelection(userId, selection), [userId, selection]);
+  const [offset, setOffset] = useState(0);
+  const [selection, select] = useState<number>();
   const apps = useApi<Page<Application>>(`/infrastructure/applications?status=VALIDATED&limit=100&offset=${offset}`, 15000);
-  const page = apps.data?.offset === offset ? apps.data : null;
-  const app = page?.items.find(a => a.id === appId) ?? page?.items[0];
-  useEffect(() => {
-    if (page && offset && !page.items.length) select({ offset: 0 });
-    else if (app && app.id !== appId) select({ offset, appId: app.id });
-  }, [page, offset, app, appId]);
+  const app = apps.data?.items.find(a => a.id === selection) ?? apps.data?.items[0];
   return (
     <>
       <PageHead title="Carte de l’infrastructure">
-        {app && <select aria-label="Application" value={app.id} onChange={e => select({ offset, appId: Number(e.target.value) })}>
-          {page?.items.map(a => <option value={a.id} key={a.id}>{a.name}</option>)}
+        {app && <select aria-label="Application" value={app.id} onChange={e => select(Number(e.target.value))}>
+          {apps.data?.items.map(a => <option value={a.id} key={a.id}>{a.name}</option>)}
         </select>}
       </PageHead>
       <Problem error={apps.error} />
-      {app ? <ApplicationMap key={app.id} id={app.id} interval={interval}
-        selected={app.id === appId ? nodeId : undefined}
-        select={nodeId => select({ offset, appId: app.id, nodeId })} /> : page ?
+      {app ? <ApplicationMap key={app.id} id={app.id} interval={interval} /> : apps.data ?
         <EmptyPanel icon="map" title="Aucune application validée">
           Consultez les <Link to="/applications">applications Docker</Link> pour voir leur état de validation.
         </EmptyPanel> : !apps.error && <Loading />}
-      {page && <Pager {...page} onChange={offset => select({ offset })} />}
+      {apps.data && <Pager {...apps.data} onChange={setOffset} />}
     </>
   );
 }
 
-function ApplicationMap({ id, interval, selected, select }: {
-  id: number; interval: number; selected?: string; select: (id: string) => void;
-}) {
+function ApplicationMap({ id, interval }: { id: number; interval: number }) {
   const app = useApi<ApplicationDetail>(`/infrastructure/applications/${id}`, 15000);
   const metrics = useApi<Overview[]>("/monitoring/overview", 5000);
   const now = useNow(5000);
   const refresh = useAction();
+  const [selected, select] = useState<string>();
   const error = app.error ?? metrics.error;
   if (!app.data || !metrics.data) return error ? <Problem error={error} /> : <Loading />;
   const { nodes, edges } = topology(app.data, metrics.data, now, interval);

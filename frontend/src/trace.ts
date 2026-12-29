@@ -60,7 +60,7 @@ export function phases(
     if (finished !== null && remediation.logs.some(log => log.kind === "monitor_metrics")) {
       add("verify", "Suivi des mesures", finished, null);
     } else if (finished !== null && remediation.status !== "SERVICE_RECOVERED") {
-      if (remediation.status === "RECOVERY_FAILED" || remediation.logs.some(log => log.kind === "external_start")) add("verify", "Contrôle de stabilité", finished, null);
+      if (remediation.logs.some(log => log.kind === "external_start")) add("verify", "Contrôle de stabilité", finished, null);
       else add("human", "Examen par un humain", finished, null);
     }
   } else if (diagnosed !== null) {

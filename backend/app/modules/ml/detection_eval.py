@@ -177,10 +177,10 @@ class ZScoreReplay:
     def _series(self):
         for service, series in self.timeline.samples.items():
             times = [s.collected_at for s in series]
-            checks = self.timeline.checks if service == catalog.API_SERVICE else []
-            for metric, values in zscore.performance_series(series, checks).items():
-                if metric != "latency_ms" or checks:
-                    yield service, metric, times, values
+            for metric in ("cpu_percent", "memory_percent", "log_error_count"):
+                yield service, metric, times, [getattr(s, metric) for s in series]
+        times = [c.checked_at for c in self.timeline.checks]
+        yield catalog.API_SERVICE, "latency_ms", times, [c.latency_ms for c in self.timeline.checks]
 
     def scores(self, m: int):
         if m not in self._cache:

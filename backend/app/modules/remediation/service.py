@@ -95,8 +95,6 @@ def check_preconditions(
         problems.append("le conteneur n'appartient pas à l'application de l'incident")
     if application.status != ApplicationStatus.VALIDATED:
         problems.append("l'application n'est pas validée par un Admin")
-    if container.maintenance:
-        problems.append("le conteneur est en maintenance")
     if not container.is_monitored:
         problems.append("le conteneur n'est pas surveillé")
     if not container.is_remediation_allowed:
@@ -305,8 +303,8 @@ def request_remediation(
     if incident.status not in (lifecycle.DETECTED, lifecycle.INVESTIGATING, lifecycle.REOPENED):
         db.rollback()
         raise ConflictException(f"L'incident est « {incident.status} » : aucune remédiation ne peut être demandée.")
-    db.refresh(container)
     if stop_alert is not None:
+        db.refresh(container)
         if stop_alert not in stops.pending(db, incident):
             db.rollback()
             raise ConflictException("Cet arrêt n’attend plus de demande.")
@@ -403,7 +401,7 @@ def resume_starts(db: Session, gateway: DockerGateway, dispatch: Dispatcher) -> 
             .where(Incident.status == lifecycle.INVESTIGATING, Alert.code.in_(stops.EXIT_CODES),
                    Alert.evidence["stopped_docker_id"].as_string() == Container.docker_id,
                    Container.state == "exited", Container.is_monitored.is_(True),
-                   Container.is_remediation_allowed.is_(True), Container.maintenance.is_(False))
+                   Container.is_remediation_allowed.is_(True))
             .order_by(Incident.id))
     for incident in db.scalars(stmt).unique().all():
         propose_starts(db, incident, gateway, dispatch)

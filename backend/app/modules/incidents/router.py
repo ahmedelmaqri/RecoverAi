@@ -101,9 +101,6 @@ def list_incidents(
     if open_only:
         stmt = stmt.where(Incident.status.in_(lifecycle.OPEN_STATUSES))
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
-    # Trier avant la pagination pour ne pas masquer une alerte critique plus ancienne.
-    if open_only:
-        stmt = stmt.order_by((Incident.severity == "critical").desc())
     incidents = db.execute(
         stmt.options(selectinload(Incident.application), selectinload(Incident.alerts))
         .order_by(Incident.detected_at.desc(), Incident.id.desc())

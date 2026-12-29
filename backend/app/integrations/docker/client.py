@@ -6,7 +6,7 @@ et la collecte ne donnent jamais le droit d'exécuter une action corrective).
 """
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from json import JSONDecodeError
 from typing import Any, Iterator, Optional, Protocol
 
@@ -38,7 +38,6 @@ class DiscoveredContainer:
     exit_code: Optional[int] = None
     oom_killed: Optional[bool] = None
     native_health_url: Optional[str] = None
-    created_at: Optional[datetime] = None
 
     @property
     def compose_project(self) -> Optional[str]:
@@ -130,16 +129,7 @@ def container_from_attrs(attrs: dict[str, Any]) -> DiscoveredContainer:
     state = attrs.get("State") or {}
     config = attrs.get("Config") or {}
     network = attrs.get("NetworkSettings") or {}
-    # Created reste fixe même quand State.StartedAt change après un restart.
-    created = attrs.get("Created")
-    try:
-        created_at = datetime.fromisoformat(created) if isinstance(created, str) else None
-    except ValueError:
-        created_at = None
-    if created_at is not None and created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
     return DiscoveredContainer(
-        created_at=created_at,
         docker_id=attrs["Id"],
         name=(attrs.get("Name") or "").lstrip("/"),
         image=config.get("Image") or attrs.get("Image", ""),

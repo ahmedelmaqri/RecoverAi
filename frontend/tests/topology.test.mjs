@@ -9,7 +9,6 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { topology, layout } = await vite.ssrLoadModule("/src/topology.ts");
-const { readSelection, saveSelection } = await vite.ssrLoadModule("/src/mapSelection.ts");
 await vite.close();
 
 const now = Date.parse("2026-01-01T12:00:00Z");
@@ -104,25 +103,4 @@ test("identifie le serveur par le contrôle HTTP découvert sans label", () => {
   const { app, rows } = lab();
   delete app.containers[0].labels["recoverai.healthcheck.url"];
   assert.equal(topology(app, rows, now).nodes.find(n => n.id === "1").kind, "server");
-});
-
-test("restaure la page, l’application et le nœud du compte après rechargement", t => {
-  const entries = new Map();
-  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "localStorage", original);
-    else delete globalThis.localStorage;
-  });
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-    getItem: key => entries.get(key) ?? null,
-    setItem: (key, value) => entries.set(key, value),
-  } });
-  const choice = { offset: 100, appId: 120, nodeId: "api" };
-  saveSelection(1, choice);
-  assert.deepEqual(readSelection(1), choice);
-  assert.deepEqual(readSelection(2), { offset: 0 });
-  saveSelection(1, { offset: 0, appId: 3 });
-  assert.deepEqual(readSelection(1), { offset: 0, appId: 3 });
-  entries.set([...entries.keys()][0], "invalid");
-  assert.deepEqual(readSelection(1), { offset: 0 });
 });

@@ -1,12 +1,9 @@
-"""Accès à lab-db avec un pool borné partagé entre les requêtes FastAPI."""
+"""Accès à lab-db (PostgreSQL), volontairement simple : une connexion par requête."""
 import os
 from contextlib import contextmanager
-from threading import Lock
 from typing import Iterator
 
 import psycopg2
-from sqlalchemy import Connection, create_engine
-from sqlalchemy.exc import SQLAlchemyError
 
 CONNECT_TIMEOUT_SECONDS = 2
 
@@ -17,54 +14,45 @@ class DatabaseUnavailable(RuntimeError):
 
 class Database:
     def __init__(self, dsn: str):
-        # Le pool reste vide au démarrage. Après un arrêt de lab-db, vérifier
-        # chaque connexion réutilisée avant la transaction, sans rejouer un INSERT.
-        self._engine = create_engine(
-            "postgresql+psycopg2://",
-            creator=lambda: psycopg2.connect(dsn, connect_timeout=CONNECT_TIMEOUT_SECONDS),
-            pool_size=5,
-            max_overflow=3,
-            pool_timeout=CONNECT_TIMEOUT_SECONDS,
-            pool_pre_ping=True,
-        )
-        self._schema_lock = Lock()
+        self._dsn = dsn
         self._schema_ready = False
 
-    def close(self) -> None:
-        self._engine.dispose()
-
     @contextmanager
-    def _connect(self) -> Iterator[Connection]:
+    def _connect(self) -> Iterator["psycopg2.extensions.connection"]:
         try:
-            if not self._schema_ready:
-                with self._schema_lock:
-                    if not self._schema_ready:
-                        with self._engine.begin() as conn:
-                            conn.exec_driver_sql(
-                                "CREATE TABLE IF NOT EXISTS items ("
-                                " id SERIAL PRIMARY KEY,"
-                                " name VARCHAR(100) NOT NULL,"
-                                " created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
-                            )
-                        self._schema_ready = True
-            with self._engine.begin() as conn:
-                yield conn
-        except (SQLAlchemyError, psycopg2.Error) as exc:
+            connection = psycopg2.connect(self._dsn, connect_timeout=CONNECT_TIMEOUT_SECONDS)
+        except psycopg2.Error as exc:
             raise DatabaseUnavailable(str(exc).strip()) from exc
+        try:
+            with connection:
+                with connection.cursor() as cursor:
+                    if not self._schema_ready:
+                        cursor.execute(
+                            "CREATE TABLE IF NOT EXISTS items ("
+                            " id SERIAL PRIMARY KEY,"
+                            " name VARCHAR(100) NOT NULL,"
+                            " created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+                        )
+                        self._schema_ready = True
+                yield connection
+        except psycopg2.Error as exc:
+            raise DatabaseUnavailable(str(exc).strip()) from exc
+        finally:
+            connection.close()
 
     def ping(self) -> None:
-        with self._connect() as conn:
-            conn.exec_driver_sql("SELECT 1")
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
 
     def list_items(self, limit: int) -> list[dict]:
-        with self._connect() as conn:
-            rows = conn.exec_driver_sql("SELECT id, name FROM items ORDER BY id DESC LIMIT %s", (limit,))
-            return [dict(row) for row in rows.mappings()]
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT id, name FROM items ORDER BY id DESC LIMIT %s", (limit,))
+            return [{"id": row[0], "name": row[1]} for row in cursor.fetchall()]
 
     def add_item(self, name: str) -> dict:
-        with self._connect() as conn:
-            rows = conn.exec_driver_sql("INSERT INTO items (name) VALUES (%s) RETURNING id", (name,))
-            return {"id": rows.scalar_one(), "name": name}
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute("INSERT INTO items (name) VALUES (%s) RETURNING id", (name,))
+            return {"id": cursor.fetchone()[0], "name": name}
 
 
 def database_from_env() -> Database:

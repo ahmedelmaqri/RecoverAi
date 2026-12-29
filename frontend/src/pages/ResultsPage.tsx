@@ -16,8 +16,7 @@ export function ResultsPage() {
       {!e && !r && <EmptyPanel icon="chart" title="Aucun résultat disponible">Les scores de détection, les diagnostics et les délais de rétablissement apparaîtront après la première évaluation.</EmptyPanel>}
       {e && (
         <>
-          {e.detection ? <>
-          <p className="lead">Évalué {e.evaluated_at && `le ${date(e.evaluated_at)}`} sur des pannes que le modèle n'a jamais vues.</p>
+          <p className="lead">Évalué le {date(e.evaluated_at)} sur des pannes que le modèle n'a jamais vues.</p>
           <Section title="Détection des pannes">
             <p className={`verdict ${e.detection.h1_met ? "ok" : "bad"}`}>
               Hypothèse H1 {e.detection.h1_met ? "atteinte" : "non atteinte"}.
@@ -25,13 +24,7 @@ export function ResultsPage() {
             </p>
             <DetectionTable ours={e.detection.recoverai} base={e.detection.b1_fixed_thresholds} />
           </Section>
-          </> : <>
-            <p className="lead">Diagnostic seul sur un CSV de laboratoire avec un nouveau découpage par panne.
-              Les interventions ne peuvent pas être vérifiées sur cet export historique.</p>
-            <p className="muted">Délai de détection (MTTD) · Non disponible{!r && " — Délai de rétablissement (MTTR) · Non disponible"}</p>
-          </>}
           <Section title="Diagnostic de la cause">
-            <DiagnosticTable diagnosis={e.diagnosis} />
             <p className={`verdict ${e.diagnosis.h2_met ? "ok" : "bad"}`}>
               Hypothèse H2 {e.diagnosis.h2_met ? "atteinte" : "non atteinte"} : macro-F1 de {score(e.diagnosis.random_forest.macro_f1)} pour un minimum de 0,750.
             </p>
@@ -42,25 +35,6 @@ export function ResultsPage() {
       )}
       {r && <Recovery summary={r.summary} b0={b0} />}
     </>
-  );
-}
-
-function DiagnosticTable({ diagnosis: d }: { diagnosis: NonNullable<Results["evaluation"]>["diagnosis"] }) {
-  const forest = d.random_forest_per_fault;
-  const rules = d.b1_rules_per_fault;
-  return (
-    <div className="scroll">
-      <table className="compact">
-        <caption>{d.train_windows != null && `${d.train_windows} fenêtres d’entraînement et `}{d.test_windows} fenêtres de test</caption>
-        <thead><tr><th>Mesure</th><th className="num">Random Forest</th><th className="num">Règles fixes B1</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Exactitude (accuracy)</th><td className="num">{percent(d.random_forest.accuracy)}</td><td className="num">{percent(d.b1_rules.accuracy)}</td></tr>
-          <tr><th scope="row">Macro-F1</th><td className="num">{percent(d.random_forest.macro_f1)}</td><td className="num">{percent(d.b1_rules.macro_f1)}</td></tr>
-          {forest && rules && <tr><th scope="row">Pannes bien diagnostiquées</th>
-            <td className="num">{forest.correct}/{forest.faults}</td><td className="num">{rules.correct}/{rules.faults}</td></tr>}
-        </tbody>
-      </table>
-    </div>
   );
 }
 

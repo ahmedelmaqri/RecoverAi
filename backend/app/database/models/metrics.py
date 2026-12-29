@@ -21,22 +21,12 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.models.base import Base
-from app.database.models.container import Container
 
 # BIGINT sous PostgreSQL ; INTEGER sous SQLite (seul type auto-incrémenté).
 BigId = BigInteger().with_variant(Integer, "sqlite")
 
 
 class MetricSample(Base):
-    @classmethod
-    def current_for(cls, container: Container):
-        scope = cls.container_id == container.id
-        if container.instance_since is not None:
-            scope &= cls.collected_at >= container.instance_since
-        if container.monitoring_resumed_at is not None:
-            scope &= cls.collected_at >= container.monitoring_resumed_at
-        return scope
-
     __tablename__ = "metric_samples"
     __table_args__ = (Index("ix_metric_samples_container_collected", "container_id", "collected_at"),)
 
@@ -70,15 +60,6 @@ class MetricSample(Base):
 
 
 class HealthCheckResult(Base):
-    @classmethod
-    def current_for(cls, container: Container):
-        scope = cls.container_id == container.id
-        if container.instance_since is not None:
-            scope &= cls.checked_at >= container.instance_since
-        if container.monitoring_resumed_at is not None:
-            scope &= cls.checked_at >= container.monitoring_resumed_at
-        return scope
-
     __tablename__ = "health_check_results"
     __table_args__ = (Index("ix_health_check_results_container_checked", "container_id", "checked_at"),)
 

@@ -1,5 +1,4 @@
 """Lot 2.2 — découverte Docker et validation Admin (cahier §4.3, §5.3)."""
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -151,14 +150,6 @@ async def test_recreated_container_keeps_authorizations(client, admin_headers, d
     container = db_session.execute(select(Container).where(Container.name == "recoverai-lab-lab-api-1")).scalar_one()
     assert container.docker_id == "9" * 64
     assert container.is_monitored is True
-    boundary = container.instance_since
-    assert boundary is not None
-    # Un arrêt puis une reprise de la même instance ne réinitialisent rien.
-    for state in ("exited", "running"):
-        docker.containers[0] = make_container("recoverai-lab", "lab-api", "9" * 64, state=state)
-        await scan(client, admin_headers)
-        db_session.expire_all()
-        assert container.instance_since == boundary
 
 
 async def test_scan_docker_unavailable_returns_503(client, admin_headers, docker):
@@ -347,7 +338,6 @@ async def test_application_and_container_not_found(client, operator_headers, adm
 def test_container_from_docker_inspect():
     attrs = {
         "Id": "abc",
-        "Created": "2026-12-28T23:10:10.826171002Z",
         "Name": "/recoverai-lab-lab-api-1",
         "RestartCount": 2,
         "State": {"Status": "running", "Health": {"Status": "unhealthy"}},
@@ -355,7 +345,6 @@ def test_container_from_docker_inspect():
         "NetworkSettings": {"Ports": {"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18000"}], "9000/tcp": None}},
     }
     container = container_from_attrs(attrs)
-    assert container.created_at == datetime(2026, 12, 28, 23, 10, 10, 826171, tzinfo=timezone.utc)
     assert container.name == "recoverai-lab-lab-api-1"
     assert container.image == "lab-api:dev"
     assert container.health == "unhealthy"

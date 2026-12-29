@@ -55,7 +55,7 @@ export function IncidentPage() {
   const pending = i?.status === "AWAITING_APPROVAL" && user.role === "admin";
   const approvals = useApi<Page<Approval>>(pending ? "/approvals?status=PENDING&limit=100" : null, refresh);
 
-  const over = !!i && ["RESOLVED", "CLOSED", "OBSOLETE", "MAINTENANCE"].includes(i.status);
+  const over = !!i && ["RESOLVED", "CLOSED"].includes(i.status);
   useEffect(() => setRefresh(over ? 30000 : 3000), [over]);
 
   const containers = useMemo(() => (app.data?.containers ?? []).filter((c) => c.is_monitored), [app.data]);
@@ -88,8 +88,6 @@ export function IncidentPage() {
         <Status value={INCIDENT_STATUS[i.status]} />
       </header>
 
-      {i.status === "OBSOLETE" && <p className="notice">Les conteneurs concernés ont été remplacés. Cet incident reste dans l’historique sans compter comme une réparation.</p>}
-      {i.status === "MAINTENANCE" && <p className="notice">Suivi suspendu. Un Admin peut terminer la maintenance dans Applications.</p>}
       {!over && Array.from(repeated.values()).map(a => (
         <p className="notice" role="alert" key={a.id}>
           {a.message} Les propositions automatiques sont suspendues pour ce conteneur.
@@ -287,7 +285,7 @@ function IncidentActions({ incident: i, onDone }: { incident: IncidentDetail; on
     i.status === "RESOLVED" ? [["CLOSED", "Fermer l'incident"], ["REOPENED", "Rouvrir"]]
     : i.status === "CLOSED" ? [["REOPENED", "Rouvrir"]]
     : i.status === "AWAITING_APPROVAL" ? [["INVESTIGATING", "Annuler la demande et examiner"]]
-    : LOCKED.includes(i.status) || ["OBSOLETE", "MAINTENANCE"].includes(i.status) ? []
+    : LOCKED.includes(i.status) ? []
     : i.status === "INVESTIGATING" ? [["RESOLVED", "Marquer comme résolu"]]
     : [["INVESTIGATING", "Prendre en charge"], ["RESOLVED", "Marquer comme résolu"]];
 

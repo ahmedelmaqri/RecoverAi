@@ -34,7 +34,6 @@ class ContainerResponse(BaseModel):
     ports: list[str]
     labels: dict[str, Any]
     last_seen_at: Optional[datetime] = None
-    maintenance: bool
     is_monitored: bool
     is_remediation_allowed: bool
     is_chaos_target: bool
@@ -66,7 +65,6 @@ class ValidationRequest(BaseModel):
 
 class ContainerUpdate(BaseModel):
     """Autorisations par conteneur (Admin)."""
-    maintenance: Optional[bool] = None
     is_monitored: Optional[bool] = None
     is_remediation_allowed: Optional[bool] = None
     is_chaos_target: Optional[bool] = None

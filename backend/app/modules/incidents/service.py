@@ -59,7 +59,8 @@ def attach_alert(db: Session, alert: Alert, application_id: int) -> Incident:
 
 
 def change_status(
-    db: Session, incident: Incident, target: str, user: Optional[User], comment: Optional[str] = None, manual: bool = True
+    db: Session, incident: Incident, target: str, user: Optional[User], comment: Optional[str] = None, manual: bool = True,
+    *, commit: bool = True,
 ) -> Incident:
     if target not in lifecycle.ALL_STATUSES:
         raise ConflictException(f"Statut inconnu : {target}.")
@@ -70,7 +71,7 @@ def change_status(
     incident.status = target
     if target == lifecycle.RESOLVED:
         incident.resolved_at = now
-    elif target == lifecycle.CLOSED:
+    elif target in (lifecycle.CLOSED, lifecycle.OBSOLETE):
         incident.closed_at = now
     elif target == lifecycle.REOPENED:
         incident.resolved_at = None
@@ -84,8 +85,9 @@ def change_status(
         comment=comment,
         user_id=user.id if user else None,
     )
-    db.commit()
-    db.refresh(incident)
+    if commit:
+        db.commit()
+        db.refresh(incident)
     return incident
 
 

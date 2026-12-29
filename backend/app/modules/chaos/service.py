@@ -59,6 +59,7 @@ def chaos_targets(db: Session) -> list[Container]:
         .join(Container.application)
         .where(
             Container.is_chaos_target.is_(True),
+            Container.maintenance.is_(False),
             Container.state != "removed",
             Application.status == ApplicationStatus.VALIDATED,
             Application.compose_project == get_settings().chaos_lab_compose_project,
@@ -70,6 +71,8 @@ def chaos_targets(db: Session) -> list[Container]:
 
 def _check_target(container: Container, scenario: ChaosScenario) -> None:
     application = container.application
+    if container.maintenance:
+        raise ConflictException("Cible en maintenance.")
     if not container.is_chaos_target:
         raise ConflictException(f"{container.name} n'est pas une cible autorisée du Chaos Lab.")
     if application.compose_project != get_settings().chaos_lab_compose_project:

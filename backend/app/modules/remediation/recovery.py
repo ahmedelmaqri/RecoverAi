@@ -84,17 +84,21 @@ def _normal(alert: Alert, sample: MetricSample, check: HealthCheckResult | None)
 
 
 def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
-            after: datetime | None = None) -> bool:
+            after: datetime | None = None, failed: RemediationExecution | None = None) -> bool:
     app = incident.application
     if app.status != ApplicationStatus.VALIDATED:
         return False
     targets = {a.container_id: a.container for a in incident.alerts}
+    if failed:
+        targets[failed.container_id] = failed.container
+        if any(not (a.evidence or {}).get("docker_id") for a in incident.alerts):
+            return False
     anomalies = [a for a in incident.alerts if a.detector == "zscore"]
     performance_only = len(anomalies) == len(incident.alerts)
     api = api_container(app.containers)
     if api and api.is_monitored:
         targets[api.id] = api
-    if any(not c.is_monitored or c.application_id != app.id or c.state != "running" for c in targets.values()):
+    if any(c.maintenance or not c.is_monitored or c.application_id != app.id or c.state != "running" for c in targets.values()):
         return False
     for a in incident.alerts:
         identity = (a.evidence or {}).get("docker_id")
@@ -103,6 +107,11 @@ def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
 
     # Une collecte utilise le même horodatage pour toutes les cibles de l'application.
     since = max(_utc(incident.last_alert_at), now - STABILITY - 2 * max_gap)
+    for target in targets.values():
+        if target.instance_since:
+            since = max(since, _utc(target.instance_since))
+        if target.monitoring_resumed_at:
+            since = max(since, _utc(target.monitoring_resumed_at))
     if after is not None:
         since = max(since, _utc(after))
     samples = db.scalars(select(MetricSample).where(
@@ -121,6 +130,12 @@ def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
         HealthCheckResult.checked_at <= now,
     ))}
     http_required = {c.id for c in targets.values() if (c.labels or {}).get(HEALTHCHECK_URL_LABEL)}
+    if failed:
+        service_id = api.id if api and api.is_monitored else failed.container_id
+        if failed.verification and failed.verification.checks:
+            last = failed.verification.checks[-1]
+            if last.get("http", {}).get("ok") is False:
+                http_required.add(service_id)
     http_required.update(a.container_id for a in incident.alerts if a.code in HTTP_FAILURES)
     http_required.update(cid for cid, _ in checks)
     native_required = {a.container_id for a in incident.alerts if a.code == "CONTAINER_UNHEALTHY"}
@@ -150,6 +165,8 @@ def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
             if (sample.status != "ok" or sample.state != "running" or sample.health not in (None, "healthy")
                     or sample.oom_killed or sample.restart_count != frames[latest][cid].restart_count):
                 return False
+            if failed and sample.log_error_count != 0:
+                return False
             if cid in native_required and sample.health != "healthy":
                 return False
             check = checks.get((cid, at))
@@ -162,7 +179,7 @@ def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
             verified |= sample.health == "healthy" or check is not None
         # Les mesures Docker suffisent pour une anomalie de performance isolée.
         # Une panne de disponibilité exige toujours une sonde de santé.
-        if not verified and not performance_only:
+        if not verified and (failed or not performance_only):
             return False
         for a in anomalies:
             if not _normal(a, frame[a.container_id], checks.get((a.container_id, at))):
@@ -193,16 +210,28 @@ def reconcile(db: Session, gateway: DockerGateway, now: datetime | None = None) 
     )
     for incident in db.scalars(candidates).unique().all():
         action = _last_action(db, incident)
-        if action and not (action.status == S.SERVICE_RECOVERED and action.finished_at
-                           and any(log.get("kind") == "monitor_metrics" for log in action.logs)):
-            continue
-        if not _stable(db, incident, now, max_gap, action.executed_at if action else None):
+        failed = action if action and action.status == S.RECOVERY_FAILED else None
+        after = None
+        if action:
+            if not action.finished_at:
+                continue
+            if failed:
+                # Seule une minute entière après la fin de la tentative fait foi.
+                after = action.finished_at
+            elif action.status == S.SERVICE_RECOVERED and any(
+                log.get("kind") == "monitor_metrics" for log in action.logs
+            ):
+                after = action.executed_at
+            else:
+                continue
+        if not _stable(db, incident, now, max_gap, after, failed):
             continue
         # Même ordre de verrouillage que la création d'une demande.
         last_alert = incident.last_alert_at
         db.refresh(incident.application, with_for_update=True)
         db.refresh(incident, with_for_update=True)
-        manual = any(e.user_id is not None and e.to_status in (L.INVESTIGATING, L.REOPENED)
+        manual = any(e.user_id is not None and e.from_status != L.MAINTENANCE
+                     and e.to_status in (L.INVESTIGATING, L.REOPENED)
                      for e in incident.events)
         if (manual or incident.status not in CANDIDATES or incident.last_alert_at != last_alert
                 or _last_action(db, incident) is not action):
@@ -210,9 +239,14 @@ def reconcile(db: Session, gateway: DockerGateway, now: datetime | None = None) 
             continue
         metrics = sorted({a.code for a in incident.alerts if a.code in zscore.METRICS})
         event = "incident.performance_recovered" if action else "incident.recovered_externally"
-        audit.record(db, event, None, "incident", incident.id,
-                     stable_seconds=int(STABILITY.total_seconds()), metrics=metrics)
         message = "Résolution automatique après 60 secondes de stabilité."
+        details = {}
+        if failed:
+            event = "incident.recovered_after_failure"
+            details = {"execution_id": failed.id, "incident_id": incident.id}
+            message += f" Retour du service constaté après l’échec de la tentative n° {failed.id}, conservée en échec."
+        audit.record(db, event, None, "incident", incident.id,
+                     stable_seconds=int(STABILITY.total_seconds()), metrics=metrics, **details)
         if metrics:
             labels = ", ".join(zscore.LABELS[code] for code in metrics)
             message += f" Retour à la normale confirmé pour les mesures suivantes ({labels})."

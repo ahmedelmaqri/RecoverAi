@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.core.exceptions import ConflictException, ResourceNotFoundException
-from app.database.models import Application, ApplicationStatus, Container, Environment
+from app.database.models import Application, ApplicationStatus, Container, Environment, User
 from app.integrations.docker import DiscoveredContainer, DockerGateway
+from app.modules.incidents.maintenance import archive_replaced, set_maintenance
 from app.modules.discovery.schemas import ContainerUpdate, ScanSummary, ValidationRequest
 
 logger = logging.getLogger("recoverai.discovery")
@@ -105,6 +106,13 @@ def run_scan(db: Session, gateway: DockerGateway) -> ScanSummary:
             else:
                 summary.containers_updated += 1
 
+            if container.docker_id != item.docker_id:
+                # Même nom Compose, nouvelle instance. Ne jamais reprendre les
+                # mesures de la cible précédente, même si Created est absent.
+                container.instance_since = now
+            elif container.instance_since is None and item.created_at is not None:
+                # Premier scan après migration ou première découverte.
+                container.instance_since = min(item.created_at, now)
             container.docker_id = item.docker_id
             container.name = item.name
             container.image = item.image
@@ -126,6 +134,8 @@ def run_scan(db: Session, gateway: DockerGateway) -> ScanSummary:
         container.health = None
         summary.containers_removed += 1
 
+    db.flush()
+    archive_replaced(db, discovered)
     db.commit()
     logger.info("Scan Docker terminé : %s", summary.model_dump())
     return summary
@@ -213,10 +223,13 @@ def get_container(db: Session, container_id: int) -> Container:
     return container
 
 
-def update_container(db: Session, container: Container, data: ContainerUpdate) -> Container:
+def update_container(db: Session, container: Container, data: ContainerUpdate, admin: Optional[User] = None) -> Container:
     """Applique les niveaux d'autorisation : découvert → surveillé → remédiation autorisée."""
     changes = data.model_dump(exclude_unset=True, exclude_none=True)
     application = container.application
+    if "maintenance" in changes:
+        db.refresh(application, with_for_update=True)
+        db.refresh(container)
 
     monitored = changes.get("is_monitored", container.is_monitored)
     remediation = changes.get("is_remediation_allowed", container.is_remediation_allowed)
@@ -234,10 +247,20 @@ def update_container(db: Session, container: Container, data: ContainerUpdate) -
             "Seuls les conteneurs du projet de laboratoire peuvent être des cibles du Chaos Lab."
         )
 
+    maintenance = changes.get("maintenance", container.maintenance)
+    if maintenance and not monitored:
+        raise ConflictException("La maintenance nécessite la surveillance du conteneur.")
+    if maintenance != container.maintenance:
+        if admin is None:
+            raise ConflictException("Seul un Admin peut déclarer une maintenance.")
+        set_maintenance(db, container, maintenance, admin)
     container.is_monitored = monitored
     container.is_remediation_allowed = remediation
     container.is_chaos_target = chaos_target
-    db.commit()
+    if admin is None:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(container)
     logger.info(
         "Conteneur %s : monitored=%s, remediation=%s, chaos_target=%s.",

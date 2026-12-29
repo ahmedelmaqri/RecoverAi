@@ -2,6 +2,7 @@
 
 Aucun chiffre n'est calculé ni inventé ici : sans fichier, la réponse est vide.
 - data/results/<jeu de données>/results.json : app.modules.ml.evaluate
+- data/results/<jeu de données>/diagnostic.json : diagnostic seul sur CSV
 - data/results/mttr*.json : app.modules.remediation.evaluate
 - data/results/b0*.json : app.modules.chaos.baseline_b0 (campagne terminée uniquement)
 """
@@ -21,6 +22,7 @@ from app.database.models import User
 from app.modules.chaos.baseline_b0 import DB_CRASH, DB_CRASH_LABEL
 from app.modules.chaos.catalog import SCENARIOS_BY_CODE
 from app.modules.ml.detection_eval import DetectionMetrics, h1_met
+from app.modules.ml.evaluate import H2_TARGET
 
 logger = logging.getLogger("recoverai.results")
 
@@ -65,6 +67,51 @@ def _evaluation(paths: list[Path]) -> Optional[dict]:
     return report
 
 
+def _diagnostic(paths: list[Path]) -> Optional[dict]:
+    """Adapter les scores du CSV sans publier les identifiants des groupes."""
+    def valid(data: dict) -> bool:
+        try:
+            if not all(type(data[k]) is int and data[k] > 0 for k in ("train", "test")):
+                return False
+            for key in ("random_forest", "rules"):
+                score = data[key]
+                labels, matrix = score["labels"], score["confusion_matrix"]
+                if not isinstance(labels, list) or not labels or labels != data["rules"]["labels"]:
+                    return False
+                if not isinstance(matrix, list) or len(matrix) != len(labels):
+                    return False
+                if not all(isinstance(row, list) and len(row) == len(labels)
+                           and all(type(n) is int and n >= 0 for n in row) for row in matrix):
+                    return False
+                if sum(map(sum, matrix)) != data["test"]:
+                    return False
+                if not all(0 <= score["per_class"][label]["f1"] <= 1 for label in labels):
+                    return False
+                if not all(0 <= score[k] <= 1 for k in ("macro_f1", "accuracy")):
+                    return False
+                faults = score["per_fault"]
+                if not 0 <= faults["correct"] <= faults["faults"] <= data["test"]:
+                    return False
+            return True
+        except (KeyError, TypeError, IndexError):
+            return False
+
+    report = _latest(paths, valid)
+    if report is None:
+        return None
+    forest, rules = report["random_forest"], report["rules"]
+    return {
+        "detection": None,
+        "evaluated_at": None,
+        "diagnosis": {
+            "random_forest": forest, "b1_rules": rules,
+            "random_forest_per_fault": forest["per_fault"], "b1_rules_per_fault": rules["per_fault"],
+            "train_windows": report["train"], "test_windows": report["test"],
+            "h2_met": forest["macro_f1"] >= H2_TARGET,
+        },
+    }
+
+
 def _plan(report: dict, *, baseline: bool = False) -> Optional[list[tuple]]:
     """Plan ordonné des pannes réellement injectées. Les anciens rapports restent lisibles sans verdict."""
     faults, summary = report.get("faults"), report.get("summary")
@@ -106,7 +153,7 @@ def get_results(_: Annotated[User, Depends(require_operator_or_admin)]) -> Resul
     root = Path(get_settings().results_dir)
     recovery = _latest(list(root.glob("mttr*.json")), lambda data: bool(data.get("summary")))
     return ResultsResponse(
-        evaluation=_evaluation(list(root.glob("*/results.json"))),
+        evaluation=_evaluation(list(root.glob("*/results.json"))) or _diagnostic(list(root.glob("*/diagnostic.json"))),
         recovery=recovery,
         baseline_b0=_matching_baseline(recovery, list(root.glob("b0*.json"))),
     )

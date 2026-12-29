@@ -38,6 +38,7 @@ class HealthCheckResponse(BaseModel):
 
 
 class ContainerOverview(BaseModel):
+    maintenance: bool = False
     container_id: int
     name: str
     application: str

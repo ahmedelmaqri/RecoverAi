@@ -1,19 +1,50 @@
 """Z-score robuste par conteneur et par métrique (cahier §5.5).
 
 z_r = 0,6745 × (x − médiane) / MAD. Une anomalie est signalée quand |z_r| > k
-sur m mesures consécutives ; l'alerte n'est émise qu'au moment où la condition
+sur m mesures consécutives (latence : hausse seule à partir de 100 ms).
+L'alerte n'est émise qu'au moment où la condition
 devient vraie. La baseline est faite des mesures qui précèdent la fenêtre
 (au plus `baseline_ready_samples`) et passe par trois états :
 Collecting (aucune décision), Learning (alerte « faible fiabilité »), Ready.
 """
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Optional
 
+from app.database.models import HealthCheckResult, MetricSample
 from app.modules.ml.features import MAD_FLOOR, MIN_BASELINE_SAMPLES, robust_stats, z_from_stats
 
 COLLECTING = "collecting"
 LEARNING = "learning"
 READY = "ready"
+
+MIN_LATENCY_MS = 100.0
+STARTUP_GRACE = timedelta(seconds=30)
+
+
+def performance_series(samples: list[MetricSample], checks: list[HealthCheckResult]) -> dict[str, list]:
+    """Même chronologie en ligne et en rejeu. Les règles critiques restent indépendantes."""
+    by_time = {c.checked_at: c for c in checks}
+    values = {metric: [] for metric in METRICS}
+    previous = None
+    grace_until = None
+    for sample in samples:
+        if previous is not None and sample.state == "running" and (
+            previous.state not in (None, "running")
+            or (sample.health == "starting" and previous.health != "starting")
+            or (previous.restart_count is not None and sample.restart_count is not None
+                and sample.restart_count > previous.restart_count)
+        ):
+            grace_until = sample.collected_at + STARTUP_GRACE
+        warming = grace_until is not None and sample.collected_at < grace_until
+        check = by_time.get(sample.collected_at)
+        values["latency_ms"].append(check.latency_ms if check and check.success and not warming else None)
+        for metric in ("cpu_percent", "memory_percent"):
+            values[metric].append(None if warming else getattr(sample, metric))
+        values["log_error_count"].append(sample.log_error_count)
+        previous = sample
+    return values
+
 
 # Métrique surveillée → plancher de MAD (mêmes valeurs que le jeu de données).
 METRICS = {
@@ -64,15 +95,20 @@ def window_scores(
     metric: str, values: list[Optional[float]], m: int, min_samples: int, ready_samples: int
 ) -> Optional[WindowScores]:
     """`values` : la série complète, la plus récente en dernier (NULL = mesure manquante)."""
-    if len(values) < m + 1 or any(v is None for v in values[-(m + 1):]):
+    if len(values) < m + 1 or any(v is None for v in values[-m:]):
         return None
-    recent = [float(v) for v in values[-(m + 1):]]
     baseline = [float(v) for v in values[-(m + 1 + ready_samples): -(m + 1)] if v is not None]
     state = baseline_state(len(baseline), min_samples, ready_samples)
     if state == COLLECTING or len(baseline) < MIN_BASELINE_SAMPLES:
         return None
     median, mad = robust_stats(baseline, METRICS[metric])
-    return WindowScores(state, [z_from_stats(v, median, mad) for v in recent], recent, median, mad, len(baseline))
+    # Un trou avant les m mesures valides interrompt la série précédente.
+    recent = [median if v is None else float(v) for v in values[-(m + 1):]]
+    z = [z_from_stats(v, median, mad) for v in recent]
+    if metric == "latency_ms":
+        # Appliquer le plancher avant la recherche du front, y compris au point précédent.
+        z = [score if value >= MIN_LATENCY_MS and score > 0 else 0.0 for value, score in zip(recent, z)]
+    return WindowScores(state, z, recent, median, mad, len(baseline))
 
 
 def fires(z: list[float], k: float) -> bool:

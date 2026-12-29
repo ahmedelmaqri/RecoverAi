@@ -69,8 +69,9 @@ function Pending({ app, admin, environments, onDone }: { app: Application; admin
   );
 }
 
-const RIGHTS: [keyof Pick<Container, "is_monitored" | "is_remediation_allowed" | "is_chaos_target">, string][] = [
+const RIGHTS: [keyof Pick<Container, "is_monitored" | "is_remediation_allowed" | "is_chaos_target" | "maintenance">, string][] = [
   ["is_monitored", "Surveiller"], ["is_remediation_allowed", "Réparer"], ["is_chaos_target", "Pannes de test"],
+  ["maintenance", "Maintenance"],
 ];
 
 function Validated({ id, admin }: { id: number; admin: boolean }) {
@@ -89,7 +90,7 @@ function Validated({ id, admin }: { id: number; admin: boolean }) {
                 <td data-label="État"><Status value={CONTAINER_STATE[c.state]} /></td>
                 {RIGHTS.map(([key, label]) => (
                   <td data-label={label} key={key} className="center">
-                    <input type="checkbox" checked={c[key]} disabled={!admin || busy} aria-label={`${label} : ${c.name}`}
+                    <input type="checkbox" checked={c[key]} disabled={!admin || busy || (key === "maintenance" ? !c.is_monitored : c.maintenance)} aria-label={`${label} : ${c.name}`}
                       onChange={(e) => { const checked = e.target.checked; void run(() => patch(`/infrastructure/containers/${c.id}`, { [key]: checked })).then(() => reload()); }} />
                   </td>
                 ))}

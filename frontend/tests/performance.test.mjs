@@ -34,3 +34,12 @@ test("la vérification continue après une réparation si les mesures restent à
   assert.equal(result.at(-1).from, Date.parse(at(45)));
   assert.equal(result.at(-1).to, Date.parse(at(120)));
 });
+
+test("la stabilité est contrôlée après une vérification en échec", () => {
+  const action = { status: "RECOVERY_FAILED", requested_at: at(10), approval_id: null,
+    approved_at: at(11), executed_at: at(12), finished_at: at(45), logs: [] };
+  const result = phases(incident, null, action, null, Date.parse(at(180)));
+  assert.equal(result.at(-1).label, "Contrôle de stabilité");
+  assert.equal(result.at(-1).from, Date.parse(at(45)));
+  assert.equal(result.at(-1).to, Date.parse(at(120)));
+});

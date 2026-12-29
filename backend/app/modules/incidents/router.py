@@ -66,9 +66,12 @@ def list_alerts(
     pagination: Annotated[PaginationParams, Depends()],
     container_id: Optional[int] = Query(None),
     incident_id: Optional[int] = Query(None),
+    cpu_warnings: bool = Query(False, description="Avertissements CPU sans incident"),
     detector: Optional[str] = Query(None, description="rule ou zscore"),
 ) -> Page[AlertResponse]:
     stmt = select(Alert)
+    if cpu_warnings:
+        stmt = stmt.where(Alert.code == "cpu_percent", Alert.detector == "zscore", Alert.incident_id.is_(None))
     if container_id is not None:
         stmt = stmt.where(Alert.container_id == container_id)
     if incident_id is not None:

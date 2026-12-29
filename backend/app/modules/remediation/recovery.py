@@ -64,6 +64,9 @@ def _cancel_obsolete(db: Session, gateway: DockerGateway) -> None:
 def _normal(alert: Alert, sample: MetricSample, check: HealthCheckResult | None) -> bool:
     """Comparer à la même référence qu'à l'alerte, même si la baseline a dérivé."""
     evidence = alert.evidence or {}
+    if alert.code == "cpu_percent" and alert.detector == "rule":
+        cpu = sample.cpu_percent
+        return cpu is not None and isfinite(cpu) and 0 <= cpu <= evidence.get("cpu_limit", -1)
     median, mad, k = evidence.get("baseline_median"), evidence.get("baseline_mad"), evidence.get("k")
     if alert.code not in zscore.METRICS or median is None or not k:
         return False
@@ -93,7 +96,7 @@ def _stable(db: Session, incident: Incident, now: datetime, max_gap: timedelta,
         targets[failed.container_id] = failed.container
         if any(not (a.evidence or {}).get("docker_id") for a in incident.alerts):
             return False
-    anomalies = [a for a in incident.alerts if a.detector == "zscore"]
+    anomalies = [a for a in incident.alerts if a.code in zscore.METRICS]
     performance_only = len(anomalies) == len(incident.alerts)
     api = api_container(app.containers)
     if api and api.is_monitored:

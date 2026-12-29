@@ -1,7 +1,7 @@
 """Z-score robuste par conteneur et par métrique (cahier §5.5).
 
 z_r = 0,6745 × (x − médiane) / MAD. Une anomalie est signalée quand |z_r| > k
-sur m mesures consécutives (latence : hausse seule à partir de 100 ms).
+sur m mesures consécutives (hausse seule dès 100 ms pour la latence et 40 % pour le CPU).
 L'alerte n'est émise qu'au moment où la condition
 devient vraie. La baseline est faite des mesures qui précèdent la fenêtre
 (au plus `baseline_ready_samples`) et passe par trois états :
@@ -18,6 +18,7 @@ COLLECTING = "collecting"
 LEARNING = "learning"
 READY = "ready"
 
+MIN_CPU_WARNING = 40.0
 MIN_LATENCY_MS = 100.0
 STARTUP_GRACE = timedelta(seconds=30)
 
@@ -105,6 +106,8 @@ def window_scores(
     # Un trou avant les m mesures valides interrompt la série précédente.
     recent = [median if v is None else float(v) for v in values[-(m + 1):]]
     z = [z_from_stats(v, median, mad) for v in recent]
+    if metric == "cpu_percent":
+        z = [score if value >= MIN_CPU_WARNING and score > 0 else 0.0 for value, score in zip(recent, z)]
     if metric == "latency_ms":
         # Appliquer le plancher avant la recherche du front, y compris au point précédent.
         z = [score if value >= MIN_LATENCY_MS and score > 0 else 0.0 for value, score in zip(recent, z)]

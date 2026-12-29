@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.database.models import Alert, Container, HealthCheckResult, MetricSample
-from app.modules.detection import zscore
+from app.modules.detection import rules, zscore
+from app.modules.settings.service import read_preferences
 from app.modules.detection.rules import REPEATED_FAILURE, WARNING, evaluate_rules, repeated_failure
 from app.modules.incidents.service import attach_alert
 from app.modules.monitoring.collector import monitored_containers
@@ -60,7 +61,7 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
     if container.maintenance:
         return []
     settings = get_settings()
-    history = settings.baseline_ready_samples + settings.zscore_m + 1
+    history = max(16, settings.baseline_ready_samples + settings.zscore_m + 1)
     samples = _latest_samples(db, container, history)
     if not samples or _already_examined(db, container.id, samples[-1]):
         return []
@@ -79,6 +80,16 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
         loop = repeated_failure(samples if history >= 62 else _latest_samples(db, container, 62))
         if loop:
             hits.append(loop)
+    series = zscore.performance_series(samples, checks)
+    if current.cpu_percent is not None and current.cpu_percent > rules.CPU_LIMIT:
+        interval = read_preferences(db).collection_interval_seconds
+        if any(s is current for s in rules.sustained_cpu(samples, series["cpu_percent"], lambda _: interval)):
+            seconds = int(rules.CPU_DURATION.total_seconds())
+            hits.append(rules.RuleHit(
+                "cpu_percent", WARNING,
+                f"CPU supérieur à {rules.CPU_LIMIT:g} % depuis au moins {seconds} s ({current.cpu_percent:g} %)",
+                current.cpu_percent, {"cpu_limit": rules.CPU_LIMIT, "duration_seconds": seconds},
+            ))
     for hit in hits:
         evidence = {**hit.evidence, "docker_id": container.docker_id}
         # Ne pas proposer de démarrer les services déjà éteints à la découverte.
@@ -100,7 +111,6 @@ def detect_container(db: Session, container: Container) -> list[Alert]:
             )
         )
 
-    series = zscore.performance_series(samples, checks)
     for metric, values in series.items():
         z = zscore.evaluate_series(
             metric,
@@ -149,11 +159,13 @@ def detect_once(db: Session, containers: Optional[list[Container]] = None) -> De
         for alert in detect_container(db, container):
             db.add(alert)
             db.flush()
+            summary.alerts += 1
+            if alert.code == "cpu_percent" and alert.detector == "zscore":
+                continue  # Avertissement statistique seul, sans incident ni réparation.
             incident = attach_alert(db, alert, container.application_id)
             if alert.code == REPEATED_FAILURE:
                 incident.title = alert.message[:200]
             incidents.add(incident.id)
-            summary.alerts += 1
     db.commit()
     summary.incidents = len(incidents)
     if summary.alerts:

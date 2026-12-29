@@ -368,7 +368,7 @@ def execute(
     audit.record(
         db, "remediation.service_recovered", None, "remediation", execution.id, seconds_since_detection=round(delay, 1)
     )
-    if any(a.detector == "zscore" and a.code in zscore.METRICS and (a.evidence or {}).get("docker_id")
+    if any(a.code in zscore.METRICS and (a.evidence or {}).get("docker_id")
            for a in incident.alerts):
         # Le contrôle de la cible ne couvre pas forcément les anomalies des autres conteneurs.
         message = "Service rétabli. Les mesures de l’incident doivent rester normales pendant 60 secondes."

@@ -344,3 +344,42 @@ def test_replacement_keeps_history_but_learns_a_fresh_baseline(db_session, lab):
     # Les règles critiques restent actives dès la première collecte de la nouvelle instance.
     _collect(db_session, api, T0 + STEP * 64, {"state": "exited", "exit_code": 137})
     assert db_session.query(Alert).one().code == "CONTAINER_EXITED_NONZERO"
+
+
+async def test_cpu_warning_then_sustained_incident(db_session, lab, client, operator_headers):
+    target = lab["db"]
+    for i in range(60):
+        db_session.add(_sample(target.id, T0 + STEP * i, cpu_percent=0.04))
+    db_session.commit()
+    for i, cpu in enumerate([14.15, 18.21, 7.43, 39.99, 40, 45, 80, 91, 92, 93, 94, 95, 96], 60):
+        summary = _collect(db_session, target, T0 + STEP * i, {"cpu_percent": cpu})
+        assert summary.alerts == int(cpu in (80, 95))
+        assert summary.incidents == int(cpu == 95)
+    assert db_session.query(Incident).count() == 1
+    warning, incident_alert = db_session.scalars(select(Alert).order_by(Alert.id)).all()
+    assert warning.incident_id is None and warning.evidence["window"] == [40, 45, 80]
+    assert incident_alert.incident_id is not None and incident_alert.observed_value == 95
+    response = await client.get("/api/v1/alerts?cpu_warnings=true", headers=operator_headers)
+    assert [a["id"] for a in response.json()["items"]] == [warning.id]
+
+
+@pytest.mark.parametrize("break_at", [None, 80, "gap", "partial"])
+def test_cpu_needs_full_minute_and_no_baseline(db_session, lab, break_at):
+    samples = []
+    for i in range(9):
+        if i == 2 and break_at == "gap":
+            continue
+        data = {"cpu_percent": 90}
+        if i == 2:
+            if break_at == "partial":
+                data["status"] = "partial"
+            else:
+                data["cpu_percent"] = break_at
+        sample = _sample(lab["api"].id, T0 + STEP * i, **data)
+        samples.append(sample)
+        db_session.add(sample)
+        db_session.commit()
+        summary = detect_once(db_session, [lab["api"]])
+        assert summary.incidents == int(i == 7)
+    timeline = replay.Timeline({catalog.API_SERVICE: samples}, [], [], 15)
+    assert [a.t for a in replay.rule_alerts(timeline) if a.code == "cpu_percent"] == [samples[-2].collected_at]

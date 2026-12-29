@@ -22,7 +22,7 @@ from typing import Optional
 from app.database.models import HealthCheckResult, MetricSample
 from app.modules.chaos import catalog
 from app.modules.detection import zscore
-from app.modules.detection.rules import evaluate_rules
+from app.modules.detection.rules import evaluate_rules, sustained_cpu
 from app.modules.ml import features as F
 
 TP_GRACE = timedelta(seconds=60)
@@ -154,6 +154,10 @@ def rule_alerts(timeline: Timeline) -> list[TimedAlert]:
     alerts: list[TimedAlert] = []
     by_time = _checks_by_time(timeline.checks)
     for service, series in timeline.samples.items():
+        cpu = zscore.performance_series(series, [])["cpu_percent"]
+        alerts.extend(TimedAlert(s.collected_at, service, "cpu_percent") for s in sustained_cpu(
+            series, cpu, lambda t: interval_at(t, timeline.collection_history, timeline.interval_seconds)
+        ))
         previous, previous_check = None, None
         for sample in series:
             check = by_time.get(sample.collected_at) if service == catalog.API_SERVICE else None

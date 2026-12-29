@@ -38,6 +38,8 @@ def anomaly(lab, **options):
     for i in range(settings.baseline_min_samples + settings.zscore_m + 1):
         offset = -15 * (settings.baseline_min_samples + settings.zscore_m - i)
         values = options if i > settings.baseline_min_samples else {}
+        if "cpu_percent" in options and offset >= -60:
+            values = {"cpu_percent": options["cpu_percent"], **values}
         reading(lab, offset, probe=bool(lab.api.labels), **values)
         if values:
             lab.db.commit()
@@ -54,7 +56,10 @@ def test_performance_alone_recovers_after_60_seconds(make_lab, docker, metric):
     incident = anomaly(lab, **{metric: HIGH[metric]})
     alert, = incident.alerts
     assert alert.code == metric and alert.evidence["docker_id"] == lab.api.docker_id
-    assert alert.evidence["baseline_mad"] == zscore.METRICS[metric]
+    if metric == "cpu_percent":
+        assert alert.detector == "rule" and alert.evidence["duration_seconds"] == 60
+    else:
+        assert alert.evidence["baseline_mad"] == zscore.METRICS[metric]
     change_status(lab.db, incident, L.INVESTIGATING, None, manual=False)
     for seconds in (15, 30, 45, 60, 74, 75):
         now = reading(lab, seconds, probe=bool(lab.api.labels))
@@ -110,16 +115,16 @@ def test_mixed_outage_and_cpu_require_both_to_recover(make_lab, docker):
 
 def test_two_containers_recover_on_their_own_baselines(make_lab, docker):
     lab = make_lab()
-    incident = anomaly(lab, cpu_percent=95)
+    incident = anomaly(lab, memory_percent=95)
     for i in range(-50, 1):
-        reading(lab, i * 15, target=lab.database, probe=False, cpu_percent=65 if i < -2 else 20)
+        reading(lab, i * 15, target=lab.database, probe=False, memory_percent=65 if i < -2 else 20)
     lab.db.commit()
     detect_once(lab.db, [lab.database])
     lab.db.expire_all()
     assert {a.container_id for a in incident.alerts} == {lab.api.id, lab.database.id}
     for seconds in range(15, 151, 15):
         now = reading(lab, seconds)
-        reading(lab, seconds, target=lab.database, probe=False, cpu_percent=10 if seconds <= 75 else 65)
+        reading(lab, seconds, target=lab.database, probe=False, memory_percent=10 if seconds <= 75 else 65)
         lab.db.commit()
         reconcile(lab.db, docker, now)
         assert (incident.status == L.RESOLVED) == (seconds == 150)

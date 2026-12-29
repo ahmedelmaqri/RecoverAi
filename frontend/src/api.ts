@@ -105,6 +105,7 @@ export interface Check {
   error: string | null; dependencies: Record<string, string> | null;
 }
 export interface Overview {
+  maintenance: boolean;
   open_incident_ids: number[];
   container_id: number; name: string; application: string; application_id: number;
   baseline_state: "collecting" | "learning" | "ready"; latest_sample: Sample | null; latest_health_check: Check | null;
@@ -114,7 +115,7 @@ export interface Metrics { container_id: number; samples: Sample[]; health_check
 export interface Container {
   labels: Record<string, string>; ports: string[]; restart_count: number; last_seen_at: string | null;
   id: number; name: string; image: string; service_name: string | null; state: string; health: string | null;
-  is_monitored: boolean; is_remediation_allowed: boolean; is_chaos_target: boolean;
+  maintenance: boolean; is_monitored: boolean; is_remediation_allowed: boolean; is_chaos_target: boolean;
 }
 export interface Application {
   id: number; name: string; status: "PENDING" | "VALIDATED" | "REJECTED" | "INACTIVE";
@@ -206,9 +207,13 @@ export interface RecoveryBlock {
 }
 export interface Results {
   evaluation: {
-    dataset: string; evaluated_at: string;
-    detection: { b1_fixed_thresholds: DetectionScore; recoverai: DetectionScore; h1_met: boolean };
-    diagnosis: { random_forest: DiagnosisScore; b1_rules: DiagnosisScore; h2_met: boolean; test_windows: number };
+    dataset?: string; evaluated_at: string | null;
+    detection: { b1_fixed_thresholds: DetectionScore; recoverai: DetectionScore; h1_met: boolean } | null;
+    diagnosis: { random_forest: DiagnosisScore; b1_rules: DiagnosisScore; h2_met: boolean; test_windows: number;
+      train_windows?: number;
+      random_forest_per_fault?: { correct: number; faults: number };
+      b1_rules_per_fault?: { correct: number; faults: number };
+    };
   } | null;
   recovery: { campaign: string; summary: Record<string, RecoveryBlock> } | null;
   baseline_b0: { seed: number; window_seconds: number; summary: Record<string, Omit<RecoveryBlock, "cause_correct">> } | null;

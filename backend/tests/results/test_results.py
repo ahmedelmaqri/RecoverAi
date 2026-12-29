@@ -137,3 +137,29 @@ async def test_events_name_their_author(client, operator_headers, seeded_users, 
     lab.db.commit()
     events = (await client.get(f"{V1}/incidents/{incident.id}", headers=operator_headers)).json()["events"]
     assert events[-1]["user_name"] == "Bob Operator"
+
+
+async def test_diagnostic_only_fallback(client, operator_headers, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "results_dir", str(tmp_path))
+    folder = tmp_path / "jeu"
+    folder.mkdir()
+    path = folder / "diagnostic.json"
+    path.write_text('{"train": 2, "test": 1, "rules": {}}')
+
+    async def evaluation():
+        answer = await client.get(f"{V1}/ml/results", headers=operator_headers)
+        assert answer.status_code == 200
+        return answer.json()["evaluation"]
+
+    assert await evaluation() is None
+    score = {
+        "labels": ["CPU"], "confusion_matrix": [[1]], "per_class": {"CPU": {"f1": 1}},
+        "macro_f1": 1, "accuracy": 1, "per_fault": {"correct": 1, "faults": 1},
+    }
+    path.write_text(json.dumps({"train": 2, "test": 1, "random_forest": score, "rules": score, "groups": {}}))
+    result = await evaluation()
+    assert result["detection"] is None and "groups" not in result
+    assert result["diagnosis"]["h2_met"]
+    assert result["diagnosis"]["b1_rules_per_fault"] == score["per_fault"]
+    (folder / "results.json").write_text(json.dumps({"detection": {"h1_met": False}}))
+    assert (await evaluation())["detection"] == {"h1_met": False}

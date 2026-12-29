@@ -142,7 +142,7 @@ def update_container(
     container_id: int, payload: ContainerUpdate, admin: AdminUser, db: DbSession
 ) -> ContainerResponse:
     container = service.get_container(db, container_id)
-    container = service.update_container(db, container, payload)
+    container = service.update_container(db, container, payload, admin)
     audit.record(
         db, "container.permissions_changed", admin, "container", container.id,
         name=container.name,

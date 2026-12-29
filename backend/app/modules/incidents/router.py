@@ -66,9 +66,12 @@ def list_alerts(
     pagination: Annotated[PaginationParams, Depends()],
     container_id: Optional[int] = Query(None),
     incident_id: Optional[int] = Query(None),
+    cpu_warnings: bool = Query(False, description="Avertissements CPU sans incident"),
     detector: Optional[str] = Query(None, description="rule ou zscore"),
 ) -> Page[AlertResponse]:
     stmt = select(Alert)
+    if cpu_warnings:
+        stmt = stmt.where(Alert.code == "cpu_percent", Alert.detector == "zscore", Alert.incident_id.is_(None))
     if container_id is not None:
         stmt = stmt.where(Alert.container_id == container_id)
     if incident_id is not None:
@@ -101,6 +104,9 @@ def list_incidents(
     if open_only:
         stmt = stmt.where(Incident.status.in_(lifecycle.OPEN_STATUSES))
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
+    # Trier avant la pagination pour ne pas masquer une alerte critique plus ancienne.
+    if open_only:
+        stmt = stmt.order_by((Incident.severity == "critical").desc())
     incidents = db.execute(
         stmt.options(selectinload(Incident.application), selectinload(Incident.alerts))
         .order_by(Incident.detected_at.desc(), Incident.id.desc())

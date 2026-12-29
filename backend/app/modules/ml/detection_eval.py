@@ -22,7 +22,7 @@ from typing import Optional
 from app.database.models import HealthCheckResult, MetricSample
 from app.modules.chaos import catalog
 from app.modules.detection import zscore
-from app.modules.detection.rules import evaluate_rules
+from app.modules.detection.rules import evaluate_rules, sustained_cpu
 from app.modules.ml import features as F
 
 TP_GRACE = timedelta(seconds=60)
@@ -154,6 +154,10 @@ def rule_alerts(timeline: Timeline) -> list[TimedAlert]:
     alerts: list[TimedAlert] = []
     by_time = _checks_by_time(timeline.checks)
     for service, series in timeline.samples.items():
+        cpu = zscore.performance_series(series, [])["cpu_percent"]
+        alerts.extend(TimedAlert(s.collected_at, service, "cpu_percent") for s in sustained_cpu(
+            series, cpu, lambda t: interval_at(t, timeline.collection_history, timeline.interval_seconds)
+        ))
         previous, previous_check = None, None
         for sample in series:
             check = by_time.get(sample.collected_at) if service == catalog.API_SERVICE else None
@@ -177,10 +181,10 @@ class ZScoreReplay:
     def _series(self):
         for service, series in self.timeline.samples.items():
             times = [s.collected_at for s in series]
-            for metric in ("cpu_percent", "memory_percent", "log_error_count"):
-                yield service, metric, times, [getattr(s, metric) for s in series]
-        times = [c.checked_at for c in self.timeline.checks]
-        yield catalog.API_SERVICE, "latency_ms", times, [c.latency_ms for c in self.timeline.checks]
+            checks = self.timeline.checks if service == catalog.API_SERVICE else []
+            for metric, values in zscore.performance_series(series, checks).items():
+                if metric != "latency_ms" or checks:
+                    yield service, metric, times, values
 
     def scores(self, m: int):
         if m not in self._cache:

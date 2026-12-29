@@ -11,6 +11,7 @@ ils seront pilotés via Docker par le module Chaos de RecoverAI (lot 4.1).
 import hmac
 import logging
 import os
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated, Optional
 
@@ -23,7 +24,17 @@ from app.faults import MAX_DURATION_SECONDS, FaultManager
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 logger = logging.getLogger("lab-api")
 
-app = FastAPI(title="RecoverAI lab-api", version="1.0.0")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        yield
+    finally:
+        if get_database.cache_info().currsize:
+            get_database().close()
+            get_database.cache_clear()
+
+
+app = FastAPI(title="RecoverAI lab-api", version="1.0.0", lifespan=lifespan)
 
 
 @lru_cache

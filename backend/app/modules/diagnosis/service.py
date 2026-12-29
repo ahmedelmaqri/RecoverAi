@@ -219,7 +219,7 @@ def incident_features(db: Session, incident: Incident, now: datetime) -> Optiona
         if container is None:
             return []
         rows = db.execute(
-            select(MetricSample).where(MetricSample.container_id == container.id, MetricSample.collected_at >= since)
+            select(MetricSample).where(MetricSample.current_for(container), MetricSample.collected_at >= since)
         ).scalars()
         return [dataset._sample(row) for row in rows]
 
@@ -228,7 +228,7 @@ def incident_features(db: Session, incident: Incident, now: datetime) -> Optiona
         return None  # collecte interrompue : rien de récent à examiner
     checks = db.execute(
         select(HealthCheckResult).where(
-            HealthCheckResult.container_id == api.id, HealthCheckResult.checked_at >= since
+            HealthCheckResult.current_for(api), HealthCheckResult.checked_at >= since
         )
     ).scalars()
     return F.latest_features(api_samples, samples(database), [dataset._check(c) for c in checks])

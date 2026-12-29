@@ -5,8 +5,9 @@ qu'au changement d'état (conteneur qui s'arrête, dépendance qui tombe…) :
 une panne qui dure ne produit pas une alerte toutes les 15 secondes.
 """
 from dataclasses import dataclass, field
-from datetime import timedelta
-from typing import Any, Optional
+from datetime import datetime, timedelta
+from math import isfinite
+from typing import Any, Callable, Iterator, Optional
 
 from app.database.models import HealthCheckResult, MetricSample
 
@@ -24,6 +25,27 @@ class RuleHit:
     message: str
     observed_value: Optional[float] = None
     evidence: dict[str, Any] = field(default_factory=dict)
+
+
+CPU_LIMIT = 80.0
+CPU_DURATION = timedelta(seconds=60)
+
+
+def sustained_cpu(samples: list[MetricSample], values: list[Optional[float]],
+                  interval_at: Callable[[datetime], float]) -> Iterator[MetricSample]:
+    """Un seul franchissement par période continue, y compris sans référence statistique."""
+    start = previous = None
+    for sample, value in zip(samples, values, strict=True):
+        at = sample.collected_at
+        if (value is None or not isfinite(value) or value <= CPU_LIMIT
+                or sample.status != "ok" or sample.state != "running"):
+            start = previous = None
+            continue
+        if previous is None or at - previous > timedelta(seconds=1.5 * interval_at(at) + 2):
+            start = at
+        elif previous - start < CPU_DURATION <= at - start:
+            yield sample
+        previous = at
 
 
 def repeated_failure(samples: list[MetricSample]) -> Optional[RuleHit]:

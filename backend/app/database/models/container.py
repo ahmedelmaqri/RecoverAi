@@ -45,9 +45,13 @@ class Container(Base, TimestampMixin):
     restart_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     ports: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     labels: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    # Borne des mesures en ligne. Un redémarrage conserve le même identifiant Docker.
+    instance_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Drapeaux de sécurité stricts (Section 4.3 & 5.3) : False par défaut
+    maintenance: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    monitoring_resumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_monitored: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_remediation_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_chaos_target: Mapped[bool] = mapped_column(

@@ -105,10 +105,10 @@ def monitored_containers(db: Session, container_id: Optional[int] = None) -> lis
     return list(db.execute(stmt).scalars())
 
 
-def _last_collection(db: Session, container_id: int) -> Optional[datetime]:
+def _last_collection(db: Session, container: Container) -> Optional[datetime]:
     return db.execute(
         select(MetricSample.collected_at)
-        .where(MetricSample.container_id == container_id)
+        .where(MetricSample.current_for(container))
         .order_by(MetricSample.collected_at.desc())
         .limit(1)
     ).scalar_one_or_none()
@@ -153,7 +153,7 @@ def collect_container(
                 errors.append(f"stats: {exc}")
 
         # 3. Logs depuis la collecte précédente.
-        last = _last_collection(db, container.id)
+        last = _last_collection(db, container)
         since = _as_utc(last) if last else now - timedelta(seconds=read_preferences(db).collection_interval_seconds)
         try:
             counts = count_log_patterns(gateway.container_logs(container.docker_id, since, until=now))

@@ -75,7 +75,7 @@ class RecoveryCheck:
         self.docker_stop = stops.source_id(execution) is not None
         self.execution_requires_http = execution.origin == S.ORIGIN_POLICY and (
             not self.docker_stop or db.scalar(select(HealthCheckResult.id).where(
-                HealthCheckResult.container_id == self.service.id,
+                HealthCheckResult.current_for(self.service),
             ).limit(1)) is not None
         )
         self.baseline = self._baseline(db, _utc(execution.incident.detected_at))
@@ -86,7 +86,7 @@ class RecoveryCheck:
         end = before - timedelta(minutes=2)
         rows = db.execute(
             select(MetricSample).where(
-                MetricSample.container_id == self.service.id,
+                MetricSample.current_for(self.service),
                 MetricSample.collected_at >= end - BASELINE,
                 MetricSample.collected_at < end,
             )
@@ -368,7 +368,7 @@ def execute(
     audit.record(
         db, "remediation.service_recovered", None, "remediation", execution.id, seconds_since_detection=round(delay, 1)
     )
-    if any(a.detector == "zscore" and a.code in zscore.METRICS and (a.evidence or {}).get("docker_id")
+    if any(a.code in zscore.METRICS and (a.evidence or {}).get("docker_id")
            for a in incident.alerts):
         # Le contrôle de la cible ne couvre pas forcément les anomalies des autres conteneurs.
         message = "Service rétabli. Les mesures de l’incident doivent rester normales pendant 60 secondes."

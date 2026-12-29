@@ -21,6 +21,8 @@ from app.modules.detection import zscore
 from app.modules.detection.rules import evaluate_rules
 from app.modules.detection.service import detect_once
 from app.modules.incidents import lifecycle
+from app.modules.ml import detection_eval as replay
+from app.modules.chaos import catalog
 
 T0 = datetime(2026, 12, 15, 8, 0, 0, tzinfo=timezone.utc)
 STEP = timedelta(seconds=15)
@@ -103,6 +105,36 @@ def test_zscore_ignores_missing_values_in_window():
     assert zscore.evaluate_series("cpu_percent", values, 3, 2, 40, 240) is None
 
 
+def test_latency_floor_and_consecutive_slow_checks():
+    def detect(values):
+        return zscore.evaluate_series("latency_ms", [15.76] * 80 + values, 6, 3, 40, 240)
+
+    assert detect([67.27] * 4) is None
+    assert detect([900, 67.27, 900]) is None
+    assert detect([900, None, 900, 900]) is None
+    assert detect([67.27, 900, 900, 900]).window == [900] * 3
+    assert detect([900] * 4) is None
+    assert zscore.evaluate_series("latency_ms", [800] * 80 + [120] * 3, 6, 3, 40, 240) is None
+
+
+def test_restart_grace_and_replay_keep_critical_rules():
+    samples = [_sample(t=T0 + STEP * i) for i in range(60)]
+    checks = [_check(t=s.collected_at) for s in samples]
+    for i in range(60, 66):
+        t = T0 + STEP * i
+        samples.append(_sample(t=t, restart_count=1, health="starting", cpu_percent=95, memory_percent=96))
+        checks.append(_check(t=t, success=i != 60, status_code=503 if i == 60 else 200,
+                             dependencies={"db": "down" if i == 60 else "up"}, latency_ms=900))
+    timeline = replay.Timeline({catalog.API_SERVICE: samples}, checks, [], 15)
+    critical = {a.code for a in replay.rule_alerts(timeline) if a.t == samples[60].collected_at}
+    assert {"HTTP_ERROR", "DEPENDENCY_DOWN", "CONTAINER_RESTARTED"} <= critical
+    alerts = replay.ZScoreReplay(timeline, 40, 240).alerts(6, 3)
+    # Deux points de stabilisation à 15 s, puis trois mesures anormales.
+    assert len(alerts) == 3
+    assert {a.code for a in alerts} == {"latency_ms", "cpu_percent", "memory_percent"}
+    assert all(a.t == samples[64].collected_at for a in alerts)
+
+
 # --- détection en base -------------------------------------------------------------
 
 
@@ -129,6 +161,20 @@ def _collect(db_session, container, t, sample_kw=None, check_kw=None):
         db_session.add(_check(container.id, t, **check_kw))
     db_session.commit()
     return detect_once(db_session, [container])
+
+
+def test_live_latency_ignores_small_and_isolated_peaks(db_session, lab):
+    api = lab["api"]
+    for i in range(60):
+        db_session.add(_sample(api.id, T0 + STEP * i))
+        db_session.add(_check(api.id, T0 + STEP * i, latency_ms=15.76))
+    db_session.commit()
+    for i, latency in enumerate([67.27] * 4 + [900, 15] + [900] * 5, 60):
+        _collect(db_session, api, T0 + STEP * i, check_kw={"latency_ms": latency})
+    alert = db_session.query(Alert).one()
+    assert alert.code == "latency_ms" and alert.evidence["window"] == [900] * 3
+    assert alert.detected_at.replace(tzinfo=timezone.utc) == T0 + STEP * 68
+    assert db_session.query(Incident).count() == 1
 
 
 def test_db_down_creates_one_incident_with_grouped_alerts(db_session: Session, lab):
@@ -275,3 +321,65 @@ async def test_overview_links_only_containers_with_open_incident_alerts(client, 
     assert links == {lab["api"].id: [incident.id], lab["db"].id: []}
     await client.post(f"/api/v1/incidents/{incident.id}/resolve", json={}, headers=operator_headers)
     assert all(row["open_incident_ids"] == [] for row in (await client.get(url, headers=operator_headers)).json())
+
+
+def test_replacement_keeps_history_but_learns_a_fresh_baseline(db_session, lab):
+    from app.modules.monitoring.router import overview
+
+    api = lab["api"]
+    for i in range(60):
+        db_session.add(_sample(api.id, T0 + STEP * i, memory_percent=14.86))
+        db_session.add(_check(api.id, T0 + STEP * i))
+    api.instance_since = T0 + STEP * 60
+    api.docker_id = "b" * 64
+    db_session.commit()
+    row = next(r for r in overview(None, db_session) if r.container_id == api.id)
+    assert row.baseline_state == "collecting"
+    assert row.latest_sample is None and row.latest_health_check is None
+    for i in range(60, 64):
+        _collect(db_session, api, T0 + STEP * i, {"memory_percent": 20.78}, {"latency_ms": 900})
+    assert db_session.query(Alert).count() == 0
+    assert db_session.query(MetricSample).count() == 64
+    assert db_session.query(HealthCheckResult).filter(HealthCheckResult.current_for(api)).count() == 4
+    # Les règles critiques restent actives dès la première collecte de la nouvelle instance.
+    _collect(db_session, api, T0 + STEP * 64, {"state": "exited", "exit_code": 137})
+    assert db_session.query(Alert).one().code == "CONTAINER_EXITED_NONZERO"
+
+
+async def test_cpu_warning_then_sustained_incident(db_session, lab, client, operator_headers):
+    target = lab["db"]
+    for i in range(60):
+        db_session.add(_sample(target.id, T0 + STEP * i, cpu_percent=0.04))
+    db_session.commit()
+    for i, cpu in enumerate([14.15, 18.21, 7.43, 39.99, 40, 45, 80, 91, 92, 93, 94, 95, 96], 60):
+        summary = _collect(db_session, target, T0 + STEP * i, {"cpu_percent": cpu})
+        assert summary.alerts == int(cpu in (80, 95))
+        assert summary.incidents == int(cpu == 95)
+    assert db_session.query(Incident).count() == 1
+    warning, incident_alert = db_session.scalars(select(Alert).order_by(Alert.id)).all()
+    assert warning.incident_id is None and warning.evidence["window"] == [40, 45, 80]
+    assert incident_alert.incident_id is not None and incident_alert.observed_value == 95
+    response = await client.get("/api/v1/alerts?cpu_warnings=true", headers=operator_headers)
+    assert [a["id"] for a in response.json()["items"]] == [warning.id]
+
+
+@pytest.mark.parametrize("break_at", [None, 80, "gap", "partial"])
+def test_cpu_needs_full_minute_and_no_baseline(db_session, lab, break_at):
+    samples = []
+    for i in range(9):
+        if i == 2 and break_at == "gap":
+            continue
+        data = {"cpu_percent": 90}
+        if i == 2:
+            if break_at == "partial":
+                data["status"] = "partial"
+            else:
+                data["cpu_percent"] = break_at
+        sample = _sample(lab["api"].id, T0 + STEP * i, **data)
+        samples.append(sample)
+        db_session.add(sample)
+        db_session.commit()
+        summary = detect_once(db_session, [lab["api"]])
+        assert summary.incidents == int(i == 7)
+    timeline = replay.Timeline({catalog.API_SERVICE: samples}, [], [], 15)
+    assert [a.t for a in replay.rule_alerts(timeline) if a.code == "cpu_percent"] == [samples[-2].collected_at]

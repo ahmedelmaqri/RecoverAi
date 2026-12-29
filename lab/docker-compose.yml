@@ -23,7 +23,7 @@ services:
       - lab_db_data:/var/lib/postgresql/data
     mem_limit: 256m
     memswap_limit: 256m  # pas de swap : l'OOM arrive vite et proprement
-    cpus: 0.5
+    cpus: 1.0
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "lab"]
       interval: 10s
@@ -49,7 +49,7 @@ services:
       recoverai.healthcheck.url: "http://host.docker.internal:18080/health"
     mem_limit: 256m
     memswap_limit: 256m  # pas de swap : l'OOM arrive vite et proprement
-    cpus: 0.5
+    cpus: 1.0
     depends_on:
       lab-db:
         condition: service_healthy
